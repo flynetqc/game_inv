@@ -11,7 +11,7 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
     const username = (body.username || process.env.BGG_USERNAME || 'flynetqc').trim();
-    let token = (body.bgg_api_token || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '').trim();
+    let token = (body.bgg_api_token || process.env.BGG_API_TOKEN || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '').trim();
 
     if (body.bgg_api_token && body.bgg_api_token.trim()) {
       setSetting('bgg_api_token', body.bgg_api_token.trim());

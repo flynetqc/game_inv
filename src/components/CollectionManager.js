@@ -26,6 +26,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
   const [selectedMechanic, setSelectedMechanic] = useState('');
   const [selectedTheme, setSelectedTheme] = useState('');
   const [selectedCustomTag, setSelectedCustomTag] = useState('');
+  const [selectedLocation, setSelectedLocation] = useState('');
   const [playerCount, setPlayerCount] = useState('');
   const [sortBy, setSortBy] = useState('title'); // 'title', 'rating', 'plays', 'year'
   const [viewMode, setViewMode] = useState('grid'); // 'grid' ou 'list'
@@ -88,6 +89,8 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     }
 
     // 2. Synchronisation Cloud Supabase (temps réel multi-appareils)
+    if (!supabase) return;
+
     const syncWithCloud = async () => {
       try {
         // Récupérer l'état faisant autorité depuis Supabase Cloud
@@ -216,16 +219,18 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     }
 
     // Sauvegarde Cloud Supabase
-    try {
-      await supabase.from('game_overrides').upsert({
-        game_id: gameId,
-        location: updatedFields.location !== undefined ? updatedFields.location : undefined,
-        barcode: updatedFields.barcode !== undefined ? updatedFields.barcode : undefined,
-        custom_tags: updatedFields.customTags || undefined,
-        updated_at: new Date().toISOString()
-      });
-    } catch (e) {
-      // Ignorer si hors-ligne
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: gameId,
+          location: updatedFields.location !== undefined ? updatedFields.location : undefined,
+          barcode: updatedFields.barcode !== undefined ? updatedFields.barcode : undefined,
+          custom_tags: updatedFields.customTags || undefined,
+          updated_at: new Date().toISOString()
+        });
+      } catch (e) {
+        // Ignorer si hors-ligne
+      }
     }
   };
 
@@ -305,15 +310,17 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     }
 
     // Synchronisation immédiate vers Supabase Cloud
-    try {
-      await supabase.from('game_overrides').upsert({
-        game_id: gameId,
-        location: targetLocation,
-        barcode: barcode || undefined,
-        updated_at: new Date().toISOString()
-      });
-    } catch (e) {
-      console.warn("Erreur sync Supabase:", e);
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: gameId,
+          location: targetLocation,
+          barcode: barcode || undefined,
+          updated_at: new Date().toISOString()
+        });
+      } catch (e) {
+        console.warn("Erreur sync Supabase:", e);
+      }
     }
   };
 
@@ -369,14 +376,16 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       localStorage.setItem('geekshelf_custom_locations', JSON.stringify(updatedList));
     } catch (e) {}
 
-    try {
-      await supabase.from('game_overrides').upsert({
-        game_id: -1,
-        custom_tags: updatedList,
-        updated_at: new Date().toISOString()
-      });
-    } catch (err) {
-      console.warn("Erreur sauvegarde location créée:", err);
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: -1,
+          custom_tags: updatedList,
+          updated_at: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn("Erreur sauvegarde location créée:", err);
+      }
     }
   };
 
@@ -395,6 +404,10 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       )
     );
 
+    if (selectedLocation === oldName) {
+      setSelectedLocation(newName);
+    }
+
     try {
       const savedOverrides = JSON.parse(localStorage.getItem('geekshelf_game_overrides') || '{}');
       if (savedOverrides && typeof savedOverrides === 'object') {
@@ -410,30 +423,32 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     }
 
     // Synchroniser vers Supabase Cloud
-    try {
-      await supabase.from('game_overrides').upsert({
-        game_id: -1,
-        custom_tags: updatedCustom,
-        updated_at: new Date().toISOString()
-      });
-
-      await supabase
-        .from('game_overrides')
-        .update({ location: newName, updated_at: new Date().toISOString() })
-        .eq('location', oldName);
-
-      if (affectedGames.length > 0) {
-        const batch = affectedGames.map(g => ({
-          game_id: g.id,
-          location: newName,
-          barcode: g.barcode || undefined,
-          custom_tags: g.customTags || undefined,
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: -1,
+          custom_tags: updatedCustom,
           updated_at: new Date().toISOString()
-        }));
-        await supabase.from('game_overrides').upsert(batch);
+        });
+
+        await supabase
+          .from('game_overrides')
+          .update({ location: newName, updated_at: new Date().toISOString() })
+          .eq('location', oldName);
+
+        if (affectedGames.length > 0) {
+          const batch = affectedGames.map(g => ({
+            game_id: g.id,
+            location: newName,
+            barcode: g.barcode || undefined,
+            custom_tags: g.customTags || undefined,
+            updated_at: new Date().toISOString()
+          }));
+          await supabase.from('game_overrides').upsert(batch);
+        }
+      } catch (err) {
+        console.warn("Erreur sync Supabase rename location:", err);
       }
-    } catch (err) {
-      console.warn("Erreur sync Supabase rename location:", err);
     }
   };
 
@@ -452,6 +467,10 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       )
     );
 
+    if (selectedLocation === locationName) {
+      setSelectedLocation('');
+    }
+
     try {
       const savedOverrides = JSON.parse(localStorage.getItem('geekshelf_game_overrides') || '{}');
       if (savedOverrides && typeof savedOverrides === 'object') {
@@ -467,30 +486,32 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     }
 
     // Synchroniser la suppression vers Supabase Cloud
-    try {
-      await supabase.from('game_overrides').upsert({
-        game_id: -1,
-        custom_tags: updatedCustom,
-        updated_at: new Date().toISOString()
-      });
-
-      await supabase
-        .from('game_overrides')
-        .update({ location: null, updated_at: new Date().toISOString() })
-        .eq('location', locationName);
-
-      if (affectedGames.length > 0) {
-        const batch = affectedGames.map(g => ({
-          game_id: g.id,
-          location: null,
-          barcode: g.barcode || undefined,
-          custom_tags: g.customTags || undefined,
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: -1,
+          custom_tags: updatedCustom,
           updated_at: new Date().toISOString()
-        }));
-        await supabase.from('game_overrides').upsert(batch);
+        });
+
+        await supabase
+          .from('game_overrides')
+          .update({ location: null, updated_at: new Date().toISOString() })
+          .eq('location', locationName);
+
+        if (affectedGames.length > 0) {
+          const batch = affectedGames.map(g => ({
+            game_id: g.id,
+            location: null,
+            barcode: g.barcode || undefined,
+            custom_tags: g.customTags || undefined,
+            updated_at: new Date().toISOString()
+          }));
+          await supabase.from('game_overrides').upsert(batch);
+        }
+      } catch (err) {
+        console.warn("Erreur sync Supabase delete location:", err);
       }
-    } catch (err) {
-      console.warn("Erreur sync Supabase delete location:", err);
     }
   };
 
@@ -509,14 +530,16 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       localStorage.setItem('geekshelf_defined_tags', JSON.stringify(updatedList));
     } catch (e) {}
 
-    try {
-      await supabase.from('game_overrides').upsert({
-        game_id: -2,
-        custom_tags: updatedList,
-        updated_at: new Date().toISOString()
-      });
-    } catch (err) {
-      console.warn("Erreur sauvegarde tag créé:", err);
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: -2,
+          custom_tags: updatedList,
+          updated_at: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn("Erreur sauvegarde tag créé:", err);
+      }
     }
   };
 
@@ -529,13 +552,15 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       localStorage.setItem('geekshelf_defined_tags', JSON.stringify(updatedCustomTags));
     } catch (e) {}
 
-    try {
-      await supabase.from('game_overrides').upsert({
-        game_id: -2,
-        custom_tags: updatedCustomTags,
-        updated_at: new Date().toISOString()
-      });
-    } catch (err) {}
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: -2,
+          custom_tags: updatedCustomTags,
+          updated_at: new Date().toISOString()
+        });
+      } catch (err) {}
+    }
 
     setGames(prevGames =>
       prevGames.map(game => {
@@ -561,22 +586,24 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       console.error(e);
     }
 
-    try {
-      if (affectedGames.length > 0) {
-        const batch = affectedGames.map(g => {
-          const newTags = (g.customTags || []).map(t => (t === oldName ? newName : t));
-          return {
-            game_id: g.id,
-            location: g.location || undefined,
-            barcode: g.barcode || undefined,
-            custom_tags: newTags,
-            updated_at: new Date().toISOString()
-          };
-        });
-        await supabase.from('game_overrides').upsert(batch);
+    if (supabase) {
+      try {
+        if (affectedGames.length > 0) {
+          const batch = affectedGames.map(g => {
+            const newTags = (g.customTags || []).map(t => (t === oldName ? newName : t));
+            return {
+              game_id: g.id,
+              location: g.location || undefined,
+              barcode: g.barcode || undefined,
+              custom_tags: newTags,
+              updated_at: new Date().toISOString()
+            };
+          });
+          await supabase.from('game_overrides').upsert(batch);
+        }
+      } catch (err) {
+        console.warn("Erreur sync Supabase rename tag:", err);
       }
-    } catch (err) {
-      console.warn("Erreur sync Supabase rename tag:", err);
     }
   };
 
@@ -589,13 +616,15 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       localStorage.setItem('geekshelf_defined_tags', JSON.stringify(updatedCustomTags));
     } catch (e) {}
 
-    try {
-      await supabase.from('game_overrides').upsert({
-        game_id: -2,
-        custom_tags: updatedCustomTags,
-        updated_at: new Date().toISOString()
-      });
-    } catch (err) {}
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: -2,
+          custom_tags: updatedCustomTags,
+          updated_at: new Date().toISOString()
+        });
+      } catch (err) {}
+    }
 
     setGames(prevGames =>
       prevGames.map(game => {
@@ -624,22 +653,24 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       console.error(e);
     }
 
-    try {
-      if (affectedGames.length > 0) {
-        const batch = affectedGames.map(g => {
-          const newTags = (g.customTags || []).filter(t => t !== tagName);
-          return {
-            game_id: g.id,
-            location: g.location || undefined,
-            barcode: g.barcode || undefined,
-            custom_tags: newTags,
-            updated_at: new Date().toISOString()
-          };
-        });
-        await supabase.from('game_overrides').upsert(batch);
+    if (supabase) {
+      try {
+        if (affectedGames.length > 0) {
+          const batch = affectedGames.map(g => {
+            const newTags = (g.customTags || []).filter(t => t !== tagName);
+            return {
+              game_id: g.id,
+              location: g.location || undefined,
+              barcode: g.barcode || undefined,
+              custom_tags: newTags,
+              updated_at: new Date().toISOString()
+            };
+          });
+          await supabase.from('game_overrides').upsert(batch);
+        }
+      } catch (err) {
+        console.warn("Erreur sync Supabase delete tag:", err);
       }
-    } catch (err) {
-      console.warn("Erreur sync Supabase delete tag:", err);
     }
   };
 
@@ -663,10 +694,12 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     }
 
     try {
-      await supabase
-        .from('game_overrides')
-        .update({ barcode: null, updated_at: new Date().toISOString() })
-        .eq('game_id', gameId);
+      if (supabase) {
+        await supabase
+          .from('game_overrides')
+          .update({ barcode: null, updated_at: new Date().toISOString() })
+          .eq('game_id', gameId);
+      }
 
       fetch('/api/games/update', {
         method: 'PATCH',
@@ -680,6 +713,10 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
 
   // Sauvegarde complète explicite et commit vers Supabase Cloud
   const handleForceSyncCloud = async () => {
+    if (!supabase) {
+      throw new Error("Supabase n'est pas configuré. Définissez NEXT_PUBLIC_SUPABASE_URL et NEXT_PUBLIC_SUPABASE_ANON_KEY dans .env.local.");
+    }
+
     // 1. Sauvegarder la liste des emplacements personnalisés
     await supabase.from('game_overrides').upsert({
       game_id: -1,
@@ -737,6 +774,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     setSelectedMechanic('');
     setSelectedTheme('');
     setSelectedCustomTag('');
+    setSelectedLocation('');
     setPlayerCount('');
     setItemTypeFilter('all');
   };
@@ -764,6 +802,14 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     // Filtre par mot-clé personnalisé (tag)
     if (selectedCustomTag && (!game.customTags || !game.customTags.includes(selectedCustomTag))) {
       return false;
+    }
+
+    // Filtre par emplacement physique
+    if (selectedLocation === '__unplaced__') {
+      if (game.location && game.location.trim() !== '') return false;
+    } else if (selectedLocation) {
+      const gameLoc = game.location ? game.location.trim() : '';
+      if (gameLoc !== selectedLocation) return false;
     }
 
     // Filtre par nombre de joueurs
@@ -809,6 +855,14 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
 
   // Nombre total de jeux rangés
   const placedCount = games.filter(g => g.location && g.location.trim() !== '').length;
+  const unplacedCount = games.length - placedCount;
+  const locationCounts = games.reduce((acc, g) => {
+    const loc = g.location ? g.location.trim() : '';
+    if (loc) {
+      acc[loc] = (acc[loc] || 0) + 1;
+    }
+    return acc;
+  }, {});
   const standaloneCount = games.filter(g => g.item_type === 'standalone').length;
   const expansionCount = games.filter(g => g.item_type === 'expansion').length;
   const missingImagesCount = games.filter(g => !g.image_url && !g.thumbnail_url).length;
@@ -925,6 +979,23 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
             </div>
 
             <div className={styles.sidebarSection}>
+              <h3>Emplacement</h3>
+              <select
+                value={selectedLocation}
+                onChange={(e) => setSelectedLocation(e.target.value)}
+                className={styles.select}
+              >
+                <option value="">Tous les emplacements</option>
+                <option value="__unplaced__">Non placé ({unplacedCount})</option>
+                {allExistingLocations.map((loc) => (
+                  <option key={loc} value={loc}>
+                    {loc} ({locationCounts[loc] || 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={styles.sidebarSection}>
               <h3>Type de jeu</h3>
               <div className={styles.buttonGroup}>
                 <button
@@ -948,7 +1019,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
               </div>
             </div>
 
-            {(searchQuery || selectedTheme || selectedMechanic || selectedCustomTag || playerCount || itemTypeFilter !== 'all') && (
+            {(searchQuery || selectedTheme || selectedMechanic || selectedCustomTag || selectedLocation || playerCount || itemTypeFilter !== 'all') && (
               <button 
                 onClick={handleResetFilters} 
                 className={styles.resetButton}

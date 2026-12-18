@@ -127,7 +127,7 @@ import { getSetting } from './db.js';
 export async function fetchBggDetails(ids, token = '') {
   if (!ids || ids.length === 0) return [];
 
-  const activeToken = token || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '';
+  const activeToken = token || process.env.BGG_API_TOKEN || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '';
   
   const url = `https://boardgamegeek.com/xmlapi2/thing?id=${ids.join(',')}`;
   let attempts = 0;
@@ -177,7 +177,7 @@ export async function fetchBggDetails(ids, token = '') {
  */
 export async function fetchBggUserCollection(username = 'flynetqc', token = '') {
   const activeUser = username || process.env.BGG_USERNAME || 'flynetqc';
-  const activeToken = token || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '';
+  const activeToken = token || process.env.BGG_API_TOKEN || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '';
 
   const url = `https://boardgamegeek.com/xmlapi2/collection?username=${encodeURIComponent(activeUser)}&stats=1&own=1`;
   let attempts = 0;

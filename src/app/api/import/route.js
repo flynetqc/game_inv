@@ -21,7 +21,7 @@ export async function POST(request) {
     if (token) {
       setSetting('bgg_api_token', token);
     } else {
-      token = getSetting('bgg_api_token') || '';
+      token = process.env.BGG_API_TOKEN || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '';
     }
     
     // Jeton optionnel pour l'import de base. Si absent, on ignore l'API BGG et importe uniquement via le CSV.
@@ -288,11 +288,11 @@ export async function POST(request) {
 
 export async function GET() {
   try {
-    const token = process.env.BGG_API_KEY || getSetting('bgg_api_token') || '4acd22b0-77b1-4c3c-81be-8878a5c9dc2b';
-    const username = process.env.BGG_USERNAME || 'flynetqc';
+    const token = process.env.BGG_API_TOKEN || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '';
+    const username = process.env.BGG_USERNAME || '';
     return NextResponse.json({ token, username });
   } catch (err) {
     console.error("Erreur lors de la récupération du token sauvegardé:", err);
-    return NextResponse.json({ token: '4acd22b0-77b1-4c3c-81be-8878a5c9dc2b', username: 'flynetqc' });
+    return NextResponse.json({ token: '', username: process.env.BGG_USERNAME || '' });
   }
 }
