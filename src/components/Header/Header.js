@@ -7,7 +7,7 @@ export default function Header() {
       <div className={styles.container}>
         <Link href="/" className={styles.logoLink} title="Accueil GeekShelf">
           <img 
-            src="/geekshelf-logo.jpg" 
+            src="/geekshelf-logo.png" 
             alt="GeekShelf - Gestionnaire d'inventaire jeux de société" 
             className={styles.logoImg} 
           />
