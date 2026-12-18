@@ -234,10 +234,24 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     }
   };
 
-  // Traiter les mises à jour de synchronisation d'inventaire
-  const handleSyncSuccess = (updates, gameIdsToClear = []) => {
+  // Traiter les mises à jour de synchronisation d'inventaire (Sheet ou Scanner photo IA)
+  const handleSyncSuccess = async (updates, gameIdsToClear = []) => {
     const updateMap = new Map(updates.map(u => [u.gameId, u.location]));
     const clearSet = new Set(gameIdsToClear);
+    const newLocations = Array.from(
+      new Set(updates.map(u => (u.location ? u.location.trim() : '')).filter(Boolean))
+    );
+
+    const updatedCustomLocations = Array.from(
+      new Set([...customLocations, ...newLocations])
+    ).filter(Boolean);
+
+    if (newLocations.some(loc => !customLocations.includes(loc))) {
+      setCustomLocations(updatedCustomLocations);
+      try {
+        localStorage.setItem('geekshelf_custom_locations', JSON.stringify(updatedCustomLocations));
+      } catch (e) {}
+    }
 
     setGames(prevGames =>
       prevGames.map(game => {
@@ -264,6 +278,49 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       localStorage.setItem('geekshelf_game_overrides', JSON.stringify(savedOverrides));
     } catch (e) {
       console.error("Erreur sauvegarde localStorage:", e);
+    }
+
+    if (supabase) {
+      try {
+        if (newLocations.some(loc => !customLocations.includes(loc))) {
+          await supabase.from('game_overrides').upsert({
+            game_id: -1,
+            custom_tags: updatedCustomLocations,
+            updated_at: new Date().toISOString()
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const gameMap = new Map(games.map(g => [g.id, g]));
+        const batch = [
+          ...updates.map(u => {
+            const existing = gameMap.get(u.gameId);
+            return {
+              game_id: u.gameId,
+              location: u.location,
+              barcode: existing?.barcode || undefined,
+              custom_tags: existing?.customTags || undefined,
+              updated_at: nowIso
+            };
+          }),
+          ...gameIdsToClear.map(id => {
+            const existing = gameMap.get(id);
+            return {
+              game_id: id,
+              location: null,
+              barcode: existing?.barcode || undefined,
+              custom_tags: existing?.customTags || undefined,
+              updated_at: nowIso
+            };
+          })
+        ];
+
+        if (batch.length > 0) {
+          await supabase.from('game_overrides').upsert(batch);
+        }
+      } catch (err) {
+        console.warn("Erreur sync Supabase après mise à jour d'inventaire:", err);
+      }
     }
   };
 
@@ -1114,7 +1171,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
                         onClick={() => { setIsBarcodeScanOpen(true); setIsMenuOpen(false); }}
                       >
                         <span className={styles.menuItemIcon}>📷</span>
-                        <span>Scanner Tablette (QR / Code)</span>
+                        <span>Scanner Étagère (Photo IA / QR)</span>
                       </button>
 
                       <button 
@@ -1219,6 +1276,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
           existingLocations={allExistingLocations}
           onClose={() => setIsBarcodeScanOpen(false)}
           onSelectGame={setSelectedGame}
+          onSaveLocations={handleSyncSuccess}
         />
       )}
 

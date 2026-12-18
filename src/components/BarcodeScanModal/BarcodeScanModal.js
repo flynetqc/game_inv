@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import ShelfPhotoScanner from './ShelfPhotoScanner';
 import styles from './BarcodeScanModal.module.css';
 
 /**
@@ -56,7 +57,14 @@ function extractLocationFromScan(decodedText, existingLocations = []) {
   return text;
 }
 
-export default function BarcodeScanModal({ allGames = [], existingLocations = [], onClose, onSelectGame }) {
+export default function BarcodeScanModal({
+  allGames = [],
+  existingLocations = [],
+  onClose,
+  onSelectGame,
+  onSaveLocations,
+}) {
+  const [activeTab, setActiveTab] = useState('photo'); // 'photo' | 'qr'
   const [selectedLocation, setSelectedLocation] = useState('');
   const [shelfFilter, setShelfFilter] = useState('');
   const [scanning, setScanning] = useState(false);
@@ -129,7 +137,7 @@ export default function BarcodeScanModal({ allGames = [], existingLocations = []
   };
 
   useEffect(() => {
-    if (cameraActive) {
+    if (activeTab === 'qr' && cameraActive) {
       const timer = setTimeout(() => {
         startCameraScanner();
       }, 250);
@@ -140,7 +148,7 @@ export default function BarcodeScanModal({ allGames = [], existingLocations = []
     } else {
       stopCameraScanner();
     }
-  }, [cameraActive]);
+  }, [activeTab, cameraActive]);
 
   // Traitement d'un QR code ou code-barres de tablette détecté
   const handleShelfDetected = (decodedText) => {
@@ -193,7 +201,10 @@ export default function BarcodeScanModal({ allGames = [], existingLocations = []
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`${styles.modal} ${activeTab === 'photo' ? styles.modalWide : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* En-tête */}
         <div className={styles.header}>
           <div className={styles.titleGroup}>
@@ -201,7 +212,9 @@ export default function BarcodeScanModal({ allGames = [], existingLocations = []
             <div>
               <h2 className={styles.title}>Scanner de Tablette & Étagère</h2>
               <p className={styles.subtitle}>
-                Visez le QR Code ou code-barres d'une tablette pour voir immédiatement son contenu
+                {activeTab === 'photo'
+                  ? "Photographiez vos étagères pour identifier et ranger vos jeux automatiquement avec Gemini Flash"
+                  : "Visez le QR Code ou code-barres d'une tablette pour voir immédiatement son contenu"}
               </p>
             </div>
           </div>
@@ -210,7 +223,38 @@ export default function BarcodeScanModal({ allGames = [], existingLocations = []
           </button>
         </div>
 
+        {/* Barre d'onglets */}
+        <div className={styles.tabsNav} role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'photo'}
+            className={`${styles.tabBtn} ${activeTab === 'photo' ? styles.activeTab : ''}`}
+            onClick={() => setActiveTab('photo')}
+          >
+            <span>📸</span> Photo d&apos;étagère (IA)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'qr'}
+            className={`${styles.tabBtn} ${activeTab === 'qr' ? styles.activeTab : ''}`}
+            onClick={() => setActiveTab('qr')}
+          >
+            <span>🔍</span> Code QR / Code-barres
+          </button>
+        </div>
+
         <div className={styles.body}>
+          {activeTab === 'photo' ? (
+            <ShelfPhotoScanner
+              allGames={allGames}
+              existingLocations={existingLocations}
+              onSaveLocations={onSaveLocations}
+              onClose={onClose}
+            />
+          ) : (
+            <>
           {/* Section Caméra */}
           <div className={styles.cameraCard}>
             <div className={styles.cameraHeader}>
@@ -400,14 +444,18 @@ export default function BarcodeScanModal({ allGames = [], existingLocations = []
               )}
             </div>
           )}
+            </>
+          )}
         </div>
 
-        {/* Pied de page */}
-        <div className={styles.footer}>
-          <button type="button" className={styles.closeBtnFooter} onClick={onClose}>
-            Fermer
-          </button>
-        </div>
+        {/* Pied de page (onglet QR uniquement, l'onglet photo possède sa barre d'enregistrement) */}
+        {activeTab === 'qr' && (
+          <div className={styles.footer}>
+            <button type="button" className={styles.closeBtnFooter} onClick={onClose}>
+              Fermer
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
