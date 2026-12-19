@@ -112,6 +112,103 @@ function parseDataUrl(raw) {
   return { mimeType: 'image/jpeg', base64Data: raw.trim() };
 }
 
+function normalizeModelName(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw.trim().replace(/^models\//i, '');
+}
+
+async function callGeminiGenerateContent(model, apiKey, payload) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (response.ok) {
+    const data = await response.json();
+    return { ok: true, status: response.status, data };
+  }
+
+  const rawText = await response.text().catch(() => '');
+  let errJson = null;
+  try {
+    errJson = JSON.parse(rawText);
+  } catch {
+    errJson = null;
+  }
+
+  const googleErrorMessage =
+    errJson?.error?.message || (rawText ? rawText.slice(0, 500) : null);
+  const googleErrorStatus = errJson?.error?.status || null;
+
+  console.error(
+    `Erreur Gemini API (${response.status}, modèle ${model}):`,
+    googleErrorStatus || '',
+    googleErrorMessage || ''
+  );
+
+  return {
+    ok: false,
+    status: response.status,
+    googleErrorMessage,
+    googleErrorStatus,
+  };
+}
+
+function rankFlashModel(name) {
+  const lower = name.toLowerCase();
+  if (lower === 'gemini-flash-latest') return 1000;
+  let score = 0;
+  const verMatch = lower.match(/^gemini-(\d+(?:\.\d+)?)-flash/);
+  if (verMatch) {
+    score += Math.round(parseFloat(verMatch[1]) * 100);
+  } else {
+    score += 50;
+  }
+  if (!lower.includes('preview') && !lower.includes('exp')) score += 40;
+  if (!lower.includes('lite')) score += 20;
+  if (!/-\d{3}$|-\d{2}-\d{4}$/.test(lower)) score += 10;
+  return score;
+}
+
+async function discoverActiveFlashModel(apiKey, excludedModel) {
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      method: 'GET',
+      headers: { 'x-goog-api-key': apiKey },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const models = Array.isArray(data?.models) ? data.models : [];
+
+    const candidates = models
+      .filter((m) => {
+        const methods = m?.supportedGenerationMethods || [];
+        if (!methods.includes('generateContent')) return false;
+        const id = normalizeModelName(m?.name);
+        if (!id || id === excludedModel) return false;
+        const lower = id.toLowerCase();
+        if (!lower.includes('flash')) return false;
+        if (/(tts|audio|image|live|embedding|computer-use)/i.test(lower)) return false;
+        return true;
+      })
+      .map((m) => normalizeModelName(m.name))
+      .sort((a, b) => rankFlashModel(b) - rankFlashModel(a));
+
+    return candidates[0] || null;
+  } catch (err) {
+    console.error('Erreur découverte modèles Gemini:', err.message);
+    return null;
+  }
+}
+
 export async function POST(request) {
   try {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -201,59 +298,71 @@ export async function POST(request) {
       );
     }
 
-    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent`;
+    const configuredModel = normalizeModelName(process.env.GEMINI_MODEL);
+    let attemptedModel =
+      configuredModel || global._resolvedGeminiFlashModel || 'gemini-flash-latest';
 
     const userPrompt = shelfLocation
       ? `Analyse cette photo de la tablette "${shelfLocation}" et liste toutes les boîtes de jeux de société visibles avec leurs métadonnées exactes.`
       : 'Analyse cette photo d’étagère et liste toutes les boîtes de jeux de société visibles avec leurs métadonnées exactes.';
 
-    const geminiRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
+    const payload = {
+      systemInstruction: {
+        parts: [{ text: SYSTEM_INSTRUCTION }],
       },
-      body: JSON.stringify({
-        system_instruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION }],
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: userPrompt },
-              {
-                inline_data: {
-                  mime_type: mimeType,
-                  data: base64Data,
-                },
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: userPrompt },
+            {
+              inlineData: {
+                mimeType,
+                data: base64Data,
               },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: RESPONSE_SCHEMA,
+            },
+          ],
         },
-      }),
-    });
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+      },
+    };
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text().catch(() => '');
-      console.error(`Erreur Gemini API (${geminiRes.status}):`, errText.slice(0, 500));
+    let result = await callGeminiGenerateContent(attemptedModel, apiKey, payload);
+
+    // Si le modèle par défaut retourne 404, découvrir automatiquement un modèle Flash actif
+    if (!result.ok && result.status === 404 && !configuredModel) {
+      const discoveredModel = await discoverActiveFlashModel(apiKey, attemptedModel);
+      if (discoveredModel) {
+        attemptedModel = discoveredModel;
+        result = await callGeminiGenerateContent(attemptedModel, apiKey, payload);
+        if (result.ok) {
+          global._resolvedGeminiFlashModel = attemptedModel;
+        }
+      }
+    }
+
+    if (!result.ok) {
       return NextResponse.json(
         {
-          error: `L'API Gemini a renvoyé une erreur (HTTP ${geminiRes.status}). Vérifiez votre clé GEMINI_API_KEY et votre quota.`,
+          error: result.googleErrorMessage
+            ? `Erreur Gemini (HTTP ${result.status}, modèle ${attemptedModel}) : ${result.googleErrorMessage}`
+            : `Erreur Gemini (HTTP ${result.status}, modèle ${attemptedModel}).`,
+          geminiError: {
+            status: result.status,
+            model: attemptedModel,
+            code: result.googleErrorStatus || null,
+            message: result.googleErrorMessage || null,
+          },
         },
-        { status: 502 }
+        { status: result.status >= 400 && result.status < 500 ? result.status : 502 }
       );
     }
 
-    const geminiData = await geminiRes.json();
+    const geminiData = result.data;
     const rawJsonText =
       geminiData?.candidates?.[0]?.content?.parts
         ?.map((p) => p.text || '')
@@ -382,6 +491,7 @@ export async function POST(request) {
 
     return NextResponse.json({
       success: true,
+      modelUsed: attemptedModel,
       shelfLocation,
       totalDetected: results.length,
       results,

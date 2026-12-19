@@ -266,7 +266,11 @@ export default function ShelfPhotoScanner({
         if (!res.ok) {
           URL.revokeObjectURL(compressed.previewUrl);
           previewUrlsRef.current.delete(compressed.previewUrl);
-          throw new Error(data.error || `Erreur lors de l'analyse (HTTP ${res.status}).`);
+          throw new Error(
+            data.error ||
+              data.geminiError?.message ||
+              `Erreur lors de l'analyse (HTTP ${res.status}).`
+          );
         }
 
         const batchId = `batch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
