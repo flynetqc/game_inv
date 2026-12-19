@@ -6,6 +6,15 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const MAX_BASE64_LENGTH = 12 * 1024 * 1024; // ~12 Mo max en base64
+const DEFAULT_FLASH_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-1.5-flash',
+  'gemini-flash-latest',
+];
+const RETRYABLE_STATUSES = new Set([404, 429, 503]);
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const SYSTEM_INSTRUCTION = `Tu es un expert en jeux de société (BoardGameGeek) chargé d'analyser des photos d'étagères physiques pour inventorier les boîtes visibles.
 
@@ -178,7 +187,7 @@ function rankFlashModel(name) {
   return score;
 }
 
-async function discoverActiveFlashModel(apiKey, excludedModel) {
+async function discoverActiveFlashModel(apiKey, excludedModels = new Set()) {
   try {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
       method: 'GET',
@@ -193,7 +202,7 @@ async function discoverActiveFlashModel(apiKey, excludedModel) {
         const methods = m?.supportedGenerationMethods || [];
         if (!methods.includes('generateContent')) return false;
         const id = normalizeModelName(m?.name);
-        if (!id || id === excludedModel) return false;
+        if (!id || excludedModels.has(id)) return false;
         const lower = id.toLowerCase();
         if (!lower.includes('flash')) return false;
         if (/(tts|audio|image|live|embedding|computer-use)/i.test(lower)) return false;
@@ -299,8 +308,13 @@ export async function POST(request) {
     }
 
     const configuredModel = normalizeModelName(process.env.GEMINI_MODEL);
-    let attemptedModel =
-      configuredModel || global._resolvedGeminiFlashModel || 'gemini-flash-latest';
+    const modelsToTry = Array.from(
+      new Set(
+        configuredModel
+          ? [configuredModel, ...DEFAULT_FLASH_MODELS]
+          : DEFAULT_FLASH_MODELS
+      )
+    );
 
     const userPrompt = shelfLocation
       ? `Analyse cette photo de la tablette "${shelfLocation}" et liste toutes les boîtes de jeux de société visibles avec leurs métadonnées exactes.`
@@ -331,38 +345,92 @@ export async function POST(request) {
       },
     };
 
-    let result = await callGeminiGenerateContent(attemptedModel, apiKey, payload);
+    const triedModels = new Set();
+    const attemptErrors = [];
+    let geminiData = null;
+    let successfulModel = null;
+    let stoppedOnFatalError = false;
 
-    // Si le modèle par défaut retourne 404, découvrir automatiquement un modèle Flash actif
-    if (!result.ok && result.status === 404 && !configuredModel) {
-      const discoveredModel = await discoverActiveFlashModel(apiKey, attemptedModel);
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const model = modelsToTry[i];
+      triedModels.add(model);
+
+      const result = await callGeminiGenerateContent(model, apiKey, payload);
+      if (result.ok) {
+        geminiData = result.data;
+        successfulModel = model;
+        break;
+      }
+
+      attemptErrors.push({
+        model,
+        status: result.status,
+        code: result.googleErrorStatus || null,
+        message: result.googleErrorMessage || null,
+      });
+
+      if (!RETRYABLE_STATUSES.has(result.status)) {
+        stoppedOnFatalError = true;
+        break;
+      }
+
+      if (i < modelsToTry.length - 1 && (result.status === 503 || result.status === 429)) {
+        await delay(1000);
+      }
+    }
+
+    // Dernier recours : découvrir un modèle Flash actif non encore essayé si tous ont échoué sur 404/429/503
+    if (!geminiData && !stoppedOnFatalError) {
+      const discoveredModel = await discoverActiveFlashModel(apiKey, triedModels);
       if (discoveredModel) {
-        attemptedModel = discoveredModel;
-        result = await callGeminiGenerateContent(attemptedModel, apiKey, payload);
+        triedModels.add(discoveredModel);
+        const result = await callGeminiGenerateContent(discoveredModel, apiKey, payload);
         if (result.ok) {
-          global._resolvedGeminiFlashModel = attemptedModel;
+          geminiData = result.data;
+          successfulModel = discoveredModel;
+        } else {
+          attemptErrors.push({
+            model: discoveredModel,
+            status: result.status,
+            code: result.googleErrorStatus || null,
+            message: result.googleErrorMessage || null,
+          });
         }
       }
     }
 
-    if (!result.ok) {
+    if (!geminiData) {
+      const last = attemptErrors[attemptErrors.length - 1] || {
+        model: modelsToTry[0],
+        status: 502,
+        code: null,
+        message: null,
+      };
+      const attemptsSummary = attemptErrors
+        .map((a) => `${a.model}: HTTP ${a.status}`)
+        .join(', ');
+
+      const errorMessage =
+        attemptErrors.length > 1
+          ? `Erreur Gemini : tous les modèles ont échoué (${attemptsSummary}). Dernier message (${last.model})${last.message ? ` : ${last.message}` : '.'}`
+          : last.message
+            ? `Erreur Gemini (HTTP ${last.status}, modèle ${last.model}) : ${last.message}`
+            : `Erreur Gemini (HTTP ${last.status}, modèle ${last.model}).`;
+
       return NextResponse.json(
         {
-          error: result.googleErrorMessage
-            ? `Erreur Gemini (HTTP ${result.status}, modèle ${attemptedModel}) : ${result.googleErrorMessage}`
-            : `Erreur Gemini (HTTP ${result.status}, modèle ${attemptedModel}).`,
+          error: errorMessage,
           geminiError: {
-            status: result.status,
-            model: attemptedModel,
-            code: result.googleErrorStatus || null,
-            message: result.googleErrorMessage || null,
+            status: last.status,
+            model: last.model,
+            code: last.code,
+            message: last.message,
+            attempts: attemptErrors,
           },
         },
-        { status: result.status >= 400 && result.status < 500 ? result.status : 502 }
+        { status: last.status >= 400 && last.status < 500 ? last.status : 502 }
       );
     }
-
-    const geminiData = result.data;
     const rawJsonText =
       geminiData?.candidates?.[0]?.content?.parts
         ?.map((p) => p.text || '')
@@ -491,7 +559,7 @@ export async function POST(request) {
 
     return NextResponse.json({
       success: true,
-      modelUsed: attemptedModel,
+      modelUsed: successfulModel,
       shelfLocation,
       totalDetected: results.length,
       results,
