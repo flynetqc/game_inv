@@ -9,6 +9,7 @@ import ShelfView from './ShelfView/ShelfView';
 import BarcodeScanModal from './BarcodeScanModal/BarcodeScanModal';
 import AdminManagerModal from './AdminManagerModal/AdminManagerModal';
 import FixTypesModal from './FixTypesModal/FixTypesModal';
+import ChallengesView from './ChallengesView/ChallengesView';
 import { supabase } from '@/lib/supabase';
 import styles from './CollectionManager.module.css';
 
@@ -48,6 +49,7 @@ export default function CollectionManager({
   const [selectedGame, setSelectedGame] = useState(null);
   const [customLocations, setCustomLocations] = useState(initialCustomLocations);
   const [customDefinedTags, setCustomDefinedTags] = useState([]);
+  const [challengesData, setChallengesData] = useState(null);
   
   const menuRef = useRef(null);
   
@@ -74,6 +76,14 @@ export default function CollectionManager({
         const parsedTags = JSON.parse(savedCustomTags);
         if (Array.isArray(parsedTags)) {
           setCustomDefinedTags(parsedTags.filter(Boolean));
+        }
+      }
+
+      const savedChallenges = localStorage.getItem('geekshelf_bgstats_challenges');
+      if (savedChallenges) {
+        const parsedChallenges = JSON.parse(savedChallenges);
+        if (parsedChallenges && Array.isArray(parsedChallenges.challenges)) {
+          setChallengesData(parsedChallenges);
         }
       }
 
@@ -119,6 +129,19 @@ export default function CollectionManager({
               localStorage.setItem('geekshelf_defined_tags', JSON.stringify(merged));
               return merged;
             });
+          }
+
+          const metaChallengesRow = data.find(item => item.game_id === -3);
+          if (metaChallengesRow && typeof metaChallengesRow.location === 'string' && metaChallengesRow.location.trim()) {
+            try {
+              const parsedChallenges = JSON.parse(metaChallengesRow.location);
+              if (parsedChallenges && Array.isArray(parsedChallenges.challenges)) {
+                setChallengesData(parsedChallenges);
+                localStorage.setItem('geekshelf_bgstats_challenges', JSON.stringify(parsedChallenges));
+              }
+            } catch (parseErr) {
+              console.warn("Impossible de lire les défis BG Stats depuis Supabase:", parseErr);
+            }
           }
 
           const cloudMap = new Map(
@@ -170,6 +193,14 @@ export default function CollectionManager({
           } else if (row.game_id === -2 && Array.isArray(row.custom_tags)) {
             setCustomDefinedTags(row.custom_tags);
             localStorage.setItem('geekshelf_defined_tags', JSON.stringify(row.custom_tags));
+          } else if (row.game_id === -3 && typeof row.location === 'string' && row.location.trim()) {
+            try {
+              const parsedChallenges = JSON.parse(row.location);
+              if (parsedChallenges && Array.isArray(parsedChallenges.challenges)) {
+                setChallengesData(parsedChallenges);
+                localStorage.setItem('geekshelf_bgstats_challenges', JSON.stringify(parsedChallenges));
+              }
+            } catch {}
           } else if (row.game_id > 0) {
             setGames(prevGames =>
               prevGames.map(game => {
@@ -421,6 +452,28 @@ export default function CollectionManager({
       setQuickError("Impossible de sauvegarder.");
     } finally {
       setQuickSaving(false);
+    }
+  };
+
+  // Sauvegarde légère des défis BG Stats (localStorage + Supabase Cloud meta row game_id: -3)
+  const handleSaveChallenges = async (payload) => {
+    setChallengesData(payload);
+    try {
+      localStorage.setItem('geekshelf_bgstats_challenges', JSON.stringify(payload));
+    } catch (e) {
+      console.error("Erreur sauvegarde localStorage défis BG Stats:", e);
+    }
+
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: -3,
+          location: JSON.stringify(payload),
+          updated_at: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.warn("Erreur sync Supabase défis BG Stats:", err);
+      }
     }
   };
 
@@ -1113,9 +1166,13 @@ export default function CollectionManager({
           <main className={styles.main}>
             <div className={styles.toolbar}>
               <div className={styles.resultsInfo}>
-                <h2>Ma Collection</h2>
+                <h2>
+                  {viewMode === 'challenges' ? 'Mes Défis (BG Stats)' : 'Ma Collection'}
+                </h2>
                 <span>
-                  {filteredGames.length} jeu{filteredGames.length > 1 ? 'x' : ''} trouvé{filteredGames.length > 1 ? 's' : ''}
+                  {viewMode === 'challenges'
+                    ? `${challengesData?.challenges?.length || 0} défi${(challengesData?.challenges?.length || 0) > 1 ? 's' : ''} importé${(challengesData?.challenges?.length || 0) > 1 ? 's' : ''}`
+                    : `${filteredGames.length} jeu${filteredGames.length > 1 ? 'x' : ''} trouvé${filteredGames.length > 1 ? 's' : ''}`}
                 </span>
               </div>
 
@@ -1156,6 +1213,14 @@ export default function CollectionManager({
                     aria-label="Mode Bibliothèque"
                   >
                     📚
+                  </button>
+                  <button
+                    className={`${styles.toggleBtn} ${viewMode === 'challenges' ? styles.activeToggle : ''}`}
+                    onClick={() => setViewMode('challenges')}
+                    title="Mes Défis (BG Stats)"
+                    aria-label="Mes Défis (BG Stats)"
+                  >
+                    🏆
                   </button>
                 </div>
 
@@ -1240,8 +1305,15 @@ export default function CollectionManager({
               </div>
             </div>
 
-            {/* Grille, Liste ou Mode Bibliothèque (Tablettes) */}
-            {viewMode === 'shelf' ? (
+            {/* Grille, Liste, Mode Bibliothèque (Tablettes) ou Mes Défis (BG Stats) */}
+            {viewMode === 'challenges' ? (
+              <ChallengesView
+                challengesData={challengesData}
+                allGames={games}
+                onImportChallenges={handleSaveChallenges}
+                onSelectGame={setSelectedGame}
+              />
+            ) : viewMode === 'shelf' ? (
               <ShelfView 
                 games={filteredGames}
                 onSelectGame={setSelectedGame}
