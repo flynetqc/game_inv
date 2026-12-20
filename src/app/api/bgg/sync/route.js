@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { fetchBggUserCollection } from '@/lib/bgg';
 import { 
-  insertOrUpdateGame, 
+  insertOrUpdateGame,
+  updateGameItemType,
   setSetting,
   getSetting,
   getGames
@@ -39,6 +40,8 @@ export async function POST(request) {
 
     let newCount = 0;
     let updatedCount = 0;
+    let expansionCount = 0;
+    let standaloneCount = 0;
 
     for (const game of bggGames) {
       if (existingIds.has(game.id)) {
@@ -47,6 +50,11 @@ export async function POST(request) {
         newCount++;
       }
       insertOrUpdateGame(game);
+      if (game.item_type === 'expansion' || game.item_type === 'standalone') {
+        updateGameItemType(game.id, game.item_type);
+        if (game.item_type === 'expansion') expansionCount++;
+        else standaloneCount++;
+      }
     }
 
     // Récupérer la collection fraîche
@@ -54,10 +62,12 @@ export async function POST(request) {
 
     return NextResponse.json({
       success: true,
-      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${newCount} nouveau(x), ${updatedCount} mis à jour).`,
+      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${newCount} nouveau(x), ${updatedCount} mis à jour, ${expansionCount} extension(s)).`,
       total: bggGames.length,
       newCount,
       updatedCount,
+      expansionCount,
+      standaloneCount,
       games: refreshedGames
     });
 

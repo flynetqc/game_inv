@@ -8,6 +8,7 @@ import InventorySyncModal from './InventorySyncModal/InventorySyncModal';
 import ShelfView from './ShelfView/ShelfView';
 import BarcodeScanModal from './BarcodeScanModal/BarcodeScanModal';
 import AdminManagerModal from './AdminManagerModal/AdminManagerModal';
+import FixTypesModal from './FixTypesModal/FixTypesModal';
 import { supabase } from '@/lib/supabase';
 import styles from './CollectionManager.module.css';
 
@@ -42,6 +43,7 @@ export default function CollectionManager({
   const [isSyncOpen, setIsSyncOpen] = useState(false);
   const [isBarcodeScanOpen, setIsBarcodeScanOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isFixTypesOpen, setIsFixTypesOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [selectedGame, setSelectedGame] = useState(null);
   const [customLocations, setCustomLocations] = useState(initialCustomLocations);
@@ -420,6 +422,19 @@ export default function CollectionManager({
     } finally {
       setQuickSaving(false);
     }
+  };
+
+  // Mise à jour ciblée du type (standalone / expansion) sans toucher à location, tags ni Supabase
+  const handleTypesUpdated = (updatedList = []) => {
+    if (!Array.isArray(updatedList) || updatedList.length === 0) return;
+    const typeMap = new Map(updatedList.map(u => [Number(u.id), u.newType]));
+    setGames(prevGames =>
+      prevGames.map(game =>
+        typeMap.has(Number(game.id))
+          ? { ...game, item_type: typeMap.get(Number(game.id)) }
+          : game
+      )
+    );
   };
 
   // Actions d'administration globale (synchronisées avec SQLite, localStorage et Supabase Cloud)
@@ -1210,6 +1225,15 @@ export default function CollectionManager({
                         <span className={styles.menuItemIcon}>🔄</span>
                         <span>Synchro BGG (API / CSV)</span>
                       </button>
+
+                      <button 
+                        type="button"
+                        className={styles.menuItem}
+                        onClick={() => { setIsFixTypesOpen(true); setIsMenuOpen(false); }}
+                      >
+                        <span className={styles.menuItemIcon}>🧩</span>
+                        <span>Resynchroniser les types (Base / Extension)</span>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1304,6 +1328,15 @@ export default function CollectionManager({
           onTagDeleted={handleAdminTagDeleted}
           onTagCreated={handleAdminTagCreated}
           onForceSyncCloud={handleForceSyncCloud}
+        />
+      )}
+
+      {/* Modale de resynchronisation des types (Base / Extension) */}
+      {isFixTypesOpen && (
+        <FixTypesModal
+          games={games}
+          onTypesUpdated={handleTypesUpdated}
+          onClose={() => setIsFixTypesOpen(false)}
         />
       )}
 

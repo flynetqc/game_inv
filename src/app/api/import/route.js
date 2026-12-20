@@ -163,9 +163,11 @@ export async function POST(request) {
       const title = nameKey ? row[nameKey]?.trim() : `Jeu #${bggId}`;
 
       const rawItemType = itemTypeKey ? row[itemTypeKey]?.trim()?.toLowerCase() : '';
-      let item_type = 'standalone';
+      let item_type = null;
       if (rawItemType === 'expansion' || rawItemType === 'boardgameexpansion') {
         item_type = 'expansion';
+      } else if (rawItemType === 'standalone' || rawItemType === 'boardgame') {
+        item_type = 'standalone';
       }
       
       gamesToProcess.push({
@@ -238,7 +240,7 @@ export async function POST(request) {
         location: gameData.location || null,
         rating: gameData.rating || null,
         num_plays: gameData.num_plays || 0,
-        item_type: gameData.item_type || null
+        item_type: bggDetail?.item_type || gameData.item_type || null
       };
       
       try {

@@ -36,10 +36,14 @@ export function parseBggXml(xmlText) {
     const itemContent = match[0];
     const innerContent = match[1];
     
-    // Extraction de l'ID BGG
-    const idMatch = itemContent.match(/<item[^>]*?id="(\d+)"/);
+    // Extraction de l'ID BGG et du vrai type (boardgame vs boardgameexpansion)
+    const idMatch = itemContent.match(/<item[^>]*?\bid="(\d+)"/);
     if (!idMatch) continue;
     const id = parseInt(idMatch[1], 10);
+
+    const typeMatch = itemContent.match(/<item[^>]*?\btype="([^"]*)"/);
+    const bgg_type = typeMatch ? typeMatch[1] : 'boardgame';
+    const item_type = bgg_type === 'boardgameexpansion' ? 'expansion' : 'standalone';
     
     // Extraction du titre principal
     let title = '';
@@ -99,6 +103,8 @@ export function parseBggXml(xmlText) {
     items.push({
       id,
       title,
+      bgg_type,
+      item_type,
       image_url,
       thumbnail_url,
       description,
@@ -169,27 +175,10 @@ export async function fetchBggDetails(ids, token = '') {
   throw new Error("Impossible de récupérer les détails BGG après plusieurs tentatives.");
 }
 
-/**
- * Récupère l'ensemble de la collection possédée d'un utilisateur BGG (own=1) via l'API XML2.
- * @param {string} username Nom d'utilisateur BGG (ex: 'flynetqc')
- * @param {string} token Clé d'API Bearer de BGG
- * @returns {Promise<Array>} Liste des jeux de la collection
- */
-export async function fetchBggUserCollection(username = 'flynetqc', token = '') {
-  const activeUser = username || process.env.BGG_USERNAME || 'flynetqc';
-  const activeToken = token || process.env.BGG_API_TOKEN || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '';
-
-  const url = `https://boardgamegeek.com/xmlapi2/collection?username=${encodeURIComponent(activeUser)}&stats=1&own=1`;
+async function fetchCollectionXml(url, headers, activeUser) {
   let attempts = 0;
   const maxAttempts = 10;
   const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-
-  const headers = {
-    'User-Agent': 'GeekShelf/1.0.0 (Local board game collection manager; client-side/self-hosted)'
-  };
-  if (activeToken) {
-    headers['Authorization'] = `Bearer ${activeToken.trim()}`;
-  }
 
   while (attempts < maxAttempts) {
     try {
@@ -217,7 +206,7 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
         continue;
       }
 
-      return parseBggCollectionXml(xmlText);
+      return xmlText;
     } catch (error) {
       console.error(`Erreur récupération collection BGG (tentative ${attempts + 1}):`, error);
       attempts++;
@@ -227,6 +216,50 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
   }
 
   throw new Error("Impossible de récupérer la collection BGG après plusieurs tentatives.");
+}
+
+/**
+ * Récupère l'ensemble de la collection possédée d'un utilisateur BGG (own=1) via l'API XML2.
+ * Interroge aussi subtype=boardgameexpansion pour distinguer fiablement les extensions des jeux de base.
+ * @param {string} username Nom d'utilisateur BGG (ex: 'flynetqc')
+ * @param {string} token Clé d'API Bearer de BGG
+ * @returns {Promise<Array>} Liste des jeux de la collection
+ */
+export async function fetchBggUserCollection(username = 'flynetqc', token = '') {
+  const activeUser = username || process.env.BGG_USERNAME || 'flynetqc';
+  const activeToken = token || process.env.BGG_API_TOKEN || process.env.BGG_API_KEY || getSetting('bgg_api_token') || '';
+
+  const allUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodeURIComponent(activeUser)}&stats=1&own=1`;
+  const expansionsUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodeURIComponent(activeUser)}&own=1&subtype=boardgameexpansion`;
+
+  const headers = {
+    'User-Agent': 'GeekShelf/1.0.0 (Local board game collection manager; client-side/self-hosted)'
+  };
+  if (activeToken) {
+    headers['Authorization'] = `Bearer ${activeToken.trim()}`;
+  }
+
+  const allXml = await fetchCollectionXml(allUrl, headers, activeUser);
+  const items = parseBggCollectionXml(allXml);
+
+  // BGG /collection renvoie souvent subtype="boardgame" sur tout sans ce second filtre
+  let expansionIds = null;
+  try {
+    const expansionsXml = await fetchCollectionXml(expansionsUrl, headers, activeUser);
+    const expansionItems = parseBggCollectionXml(expansionsXml);
+    expansionIds = new Set(expansionItems.map((i) => i.id));
+  } catch (err) {
+    console.warn("Impossible de récupérer le sous-type boardgameexpansion depuis BGG:", err.message);
+  }
+
+  return items.map((item) => {
+    if (expansionIds !== null) {
+      const isExp = expansionIds.has(item.id) || item.item_type === 'expansion';
+      return { ...item, item_type: isExp ? 'expansion' : 'standalone' };
+    }
+    // Si l'appel des extensions a échoué, laisser null pour préserver les types existants en DB via coalesce
+    return { ...item, item_type: item.item_type === 'expansion' ? 'expansion' : null };
+  });
 }
 
 /**

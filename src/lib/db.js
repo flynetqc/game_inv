@@ -350,6 +350,22 @@ export function updateGameLocation(id, location) {
 }
 
 /**
+ * Met à jour uniquement le type (standalone / expansion) d'un jeu
+ * sans toucher à location, barcode ni custom_tags
+ */
+export function updateGameItemType(id, itemType) {
+  try {
+    const database = getDb();
+    if (!database) return null;
+    const cleanType = itemType === 'expansion' ? 'expansion' : 'standalone';
+    const stmt = database.prepare(`UPDATE games SET item_type = ? WHERE id = ?`);
+    return stmt.run(cleanType, id);
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
  * Renomme un emplacement de rangement sur tous les jeux associés
  */
 export function renameLocation(oldName, newName) {
