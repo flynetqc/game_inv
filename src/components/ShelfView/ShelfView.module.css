@@ -46,7 +46,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.65rem;
   padding: 0 0.5rem;
 }
 
@@ -69,18 +69,177 @@
   font-weight: 600;
 }
 
-/* Alignement des tranches sur la tablette */
-.spineRack {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  padding: 0 1.5rem;
-  min-height: 230px;
+/* Grille responsive de piles (1 -> 2 -> 3 -> 4 -> 5 colonnes) */
+.shelfGrid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  align-items: end;
+  column-gap: 0.75rem;
+  row-gap: 1.25rem;
+  padding: 0.5rem 0.75rem 2px;
   position: relative;
   z-index: 2;
-  overflow-x: auto;
-  overflow-y: visible;
-  padding-bottom: 2px;
+}
+
+@media (min-width: 640px) {
+  .shelfGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .shelfGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .shelfGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .shelfGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* Pile verticale de 4 boîtes horizontales max alignées vers le bas */
+.boxStack {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Boîte horizontale uniforme */
+.gameBox {
+  position: relative;
+  width: 100%;
+  height: 54px;
+  border-radius: 7px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 3px 6px rgba(15, 23, 42, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.3);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.gameBox:hover,
+.gameBox:focus-visible {
+  transform: translateY(-2px) scale(1.015);
+  z-index: 10;
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 8px 18px rgba(15, 23, 42, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+  outline: none;
+}
+
+/* Fond dérivé de la vraie couverture (flouté + voile sombre pour contraste sans CORS) */
+.boxBgImage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(18px) saturate(1.45) brightness(0.75);
+  transform: scale(1.2);
+  pointer-events: none;
+}
+
+.boxOverlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(15, 23, 42, 0.55) 0%,
+    rgba(15, 23, 42, 0.72) 55%,
+    rgba(15, 23, 42, 0.8) 100%
+  );
+  pointer-events: none;
+}
+
+.boxContent {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  padding: 0 0.55rem;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.boxThumbWrapper {
+  width: 36px;
+  height: 36px;
+  border-radius: 5px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.boxThumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.boxThumbPlaceholder {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.boxTitle {
+  flex: 1;
+  min-width: 0;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.boxBadge {
+  flex-shrink: 0;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  padding: 0.14rem 0.38rem;
+  border-radius: 6px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.boxBadgeRating {
+  color: #fde68a;
+  border-color: rgba(253, 230, 138, 0.35);
 }
 
 /* Planche de bois de la tablette */
@@ -104,62 +263,6 @@
   height: 10px;
   background: rgba(0, 0, 0, 0.08);
   filter: blur(6px);
-}
-
-/* Tranche de boîte de jeu (Box Spine) */
-.spine {
-  flex-shrink: 0;
-  border-radius: 4px 4px 1px 1px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.6rem 0.2rem;
-  cursor: pointer;
-  position: relative;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  user-select: none;
-  box-shadow: inset -2px 0 5px rgba(0, 0, 0, 0.25), inset 2px 0 3px rgba(255, 255, 255, 0.25), 2px 0 6px rgba(0, 0, 0, 0.12);
-  border: 1px solid rgba(0, 0, 0, 0.15);
-}
-
-.spine:hover {
-  transform: translateY(-10px) scale(1.04);
-  z-index: 10;
-  box-shadow: inset -2px 0 5px rgba(0, 0, 0, 0.2), inset 2px 0 3px rgba(255, 255, 255, 0.4), 0 12px 24px rgba(15, 23, 42, 0.25);
-  border-color: rgba(255, 255, 255, 0.6);
-}
-
-.spineTopRating {
-  font-size: 0.68rem;
-  font-weight: 800;
-  color: rgba(255, 255, 255, 0.95);
-  background: rgba(0, 0, 0, 0.3);
-  padding: 0.1rem 0.25rem;
-  border-radius: 4px;
-  line-height: 1;
-}
-
-.spineTitleWrapper {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  text-align: center;
-  font-weight: 800;
-  font-size: 0.85rem;
-  letter-spacing: 0.3px;
-  color: white;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-height: 140px;
-  margin: auto 0;
-}
-
-.spineBottomYear {
-  font-size: 0.65rem;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.8);
 }
 
 /* Floating Fixed Overlay Popup au Survol (Z-Index 99999) */
