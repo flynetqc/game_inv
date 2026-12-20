@@ -1,4 +1,4 @@
-import { getGames, getAllMechanics, getAllThemes } from '@/lib/db';
+import { getGames, getAllMechanics, getAllThemes, getSetting } from '@/lib/db';
 import CollectionManager from '@/components/CollectionManager';
 import fallbackGames from '@/lib/games_fallback.json';
 
@@ -9,6 +9,7 @@ export default async function Home() {
   let initialGames = fallbackGames || [];
   let allMechanics = [];
   let allThemes = [];
+  let initialCustomLocations = [];
 
   try {
     const gamesFromDb = getGames();
@@ -26,6 +27,18 @@ export default async function Home() {
     console.warn("Erreur chargement thèmes/mécaniques:", error.message);
   }
 
+  try {
+    const rawCustomLocations = getSetting('custom_locations');
+    if (rawCustomLocations) {
+      const parsed = JSON.parse(rawCustomLocations);
+      if (Array.isArray(parsed)) {
+        initialCustomLocations = parsed.filter((l) => typeof l === 'string' && l.trim());
+      }
+    }
+  } catch (error) {
+    console.warn("Erreur chargement emplacements personnalisés:", error.message);
+  }
+
   if (!allMechanics || allMechanics.length === 0) {
     const mechs = new Set(initialGames.flatMap(g => g.mechanics || []));
     allMechanics = Array.from(mechs).sort();
@@ -41,6 +54,7 @@ export default async function Home() {
       initialGames={initialGames}
       allMechanics={allMechanics}
       allThemes={allThemes}
+      initialCustomLocations={initialCustomLocations}
     />
   );
 }

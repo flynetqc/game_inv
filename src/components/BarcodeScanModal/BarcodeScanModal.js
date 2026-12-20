@@ -8,6 +8,7 @@ export default function BarcodeScanModal({
   existingLocations = [],
   onClose,
   onSaveLocations,
+  onLocationCreated,
 }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -32,6 +33,7 @@ export default function BarcodeScanModal({
             allGames={allGames}
             existingLocations={existingLocations}
             onSaveLocations={onSaveLocations}
+            onCreateLocation={onLocationCreated}
             onClose={onClose}
           />
         </div>

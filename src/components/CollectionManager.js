@@ -20,7 +20,12 @@ function stripDiacritics(str) {
     .toLowerCase();
 }
 
-export default function CollectionManager({ initialGames = [], allMechanics = [], allThemes = [] }) {
+export default function CollectionManager({
+  initialGames = [],
+  allMechanics = [],
+  allThemes = [],
+  initialCustomLocations = [],
+}) {
   const [games, setGames] = useState(initialGames);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMechanic, setSelectedMechanic] = useState('');
@@ -39,7 +44,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [selectedGame, setSelectedGame] = useState(null);
-  const [customLocations, setCustomLocations] = useState([]);
+  const [customLocations, setCustomLocations] = useState(initialCustomLocations);
   const [customDefinedTags, setCustomDefinedTags] = useState([]);
   
   const menuRef = useRef(null);
@@ -58,7 +63,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
       if (savedCustomLocs) {
         const parsedLocs = JSON.parse(savedCustomLocs);
         if (Array.isArray(parsedLocs)) {
-          setCustomLocations(parsedLocs.filter(Boolean));
+          setCustomLocations(prev => Array.from(new Set([...prev, ...parsedLocs])).filter(Boolean));
         }
       }
 
@@ -417,21 +422,24 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
     }
   };
 
-  // Actions d'administration globale (synchronisées avec Supabase Cloud)
+  // Actions d'administration globale (synchronisées avec SQLite, localStorage et Supabase Cloud)
   const handleAdminLocationCreated = async (newLoc) => {
     if (!newLoc) return;
     const items = newLoc.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
     if (items.length === 0) return;
 
-    let updatedList = [];
-    setCustomLocations(prev => {
-      updatedList = Array.from(new Set([...prev, ...items])).filter(Boolean);
-      return updatedList;
-    });
+    const updatedList = Array.from(new Set([...customLocations, ...items])).filter(Boolean);
+    setCustomLocations(updatedList);
 
     try {
       localStorage.setItem('geekshelf_custom_locations', JSON.stringify(updatedList));
     } catch (e) {}
+
+    fetch('/api/admin/locations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ names: items }),
+    }).catch(err => console.warn("Erreur sauvegarde SQLite location créée:", err));
 
     if (supabase) {
       try {
@@ -1276,6 +1284,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
           existingLocations={allExistingLocations}
           onClose={() => setIsBarcodeScanOpen(false)}
           onSaveLocations={handleSyncSuccess}
+          onLocationCreated={handleAdminLocationCreated}
         />
       )}
 
@@ -1292,7 +1301,6 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
           onTagRenamed={handleAdminTagRenamed}
           onTagDeleted={handleAdminTagDeleted}
           onTagCreated={handleAdminTagCreated}
-          onBarcodeRemoved={handleBarcodeRemoved}
           onForceSyncCloud={handleForceSyncCloud}
         />
       )}

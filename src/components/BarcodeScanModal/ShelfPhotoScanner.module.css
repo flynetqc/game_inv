@@ -45,6 +45,49 @@
   border-color: var(--primary);
 }
 
+.addShelfBtn {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: var(--primary);
+  border-radius: 10px;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.addShelfBtn:hover:not(:disabled) {
+  background: #ffedd5;
+  border-color: var(--primary);
+}
+
+.addShelfBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.newShelfRow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.newShelfInput {
+  flex: 1;
+  min-width: 190px;
+  background: #ffffff;
+  border: 1.5px solid var(--primary);
+  border-radius: 8px;
+  padding: 0.42rem 0.7rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-main);
+  outline: none;
+}
+
 .pillsRow {
   display: flex;
   flex-wrap: wrap;

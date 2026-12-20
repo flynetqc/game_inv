@@ -110,9 +110,13 @@ export default function ShelfPhotoScanner({
   allGames = [],
   existingLocations = [],
   onSaveLocations,
+  onCreateLocation,
   onClose,
 }) {
   const [targetShelf, setTargetShelf] = useState(existingLocations[0] || '');
+  const [sessionCreatedLocations, setSessionCreatedLocations] = useState([]);
+  const [isAddingTargetShelf, setIsAddingTargetShelf] = useState(false);
+  const [newTargetShelfDraft, setNewTargetShelfDraft] = useState('');
   const [batches, setBatches] = useState([]);
   const [sessionItems, setSessionItems] = useState([]);
   const [analyzing, setAnalyzing] = useState(false);
@@ -150,11 +154,12 @@ export default function ShelfPhotoScanner({
     return Array.from(
       new Set([
         ...existingLocations,
+        ...sessionCreatedLocations,
         ...batches.map((b) => b.shelfLocation).filter(Boolean),
         ...sessionItems.map((it) => it.shelfLocation).filter(Boolean),
       ])
     ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-  }, [existingLocations, batches, sessionItems]);
+  }, [existingLocations, sessionCreatedLocations, batches, sessionItems]);
 
   // Analyse dynamique des statuts et doublons inter-étagères
   const enrichedItems = useMemo(() => {
@@ -443,6 +448,32 @@ export default function ShelfPhotoScanner({
     }
   };
 
+  const registerGlobalLocation = (rawName) => {
+    const clean = rawName.trim();
+    if (!clean) return '';
+    setSessionCreatedLocations((prev) =>
+      prev.some((l) => l.toLowerCase() === clean.toLowerCase()) ? prev : [...prev, clean]
+    );
+    if (onCreateLocation) {
+      onCreateLocation(clean);
+    }
+    return clean;
+  };
+
+  const handleCommitNewTargetShelf = () => {
+    const clean = registerGlobalLocation(newTargetShelfDraft);
+    if (clean) {
+      setTargetShelf(clean);
+      setError(null);
+      setFeedback({
+        type: 'success',
+        message: `📍 Nouvel emplacement « ${clean} » créé et ajouté à votre liste globale.`,
+      });
+    }
+    setIsAddingTargetShelf(false);
+    setNewTargetShelfDraft('');
+  };
+
   const handleItemShelfChange = (uid, newShelf) => {
     const clean = newShelf.trim();
     if (!clean) return;
@@ -452,9 +483,13 @@ export default function ShelfPhotoScanner({
   };
 
   const handleCommitCustomShelf = (uid) => {
-    const clean = customShelfDraft.trim();
+    const clean = registerGlobalLocation(customShelfDraft);
     if (clean) {
       handleItemShelfChange(uid, clean);
+      setFeedback({
+        type: 'success',
+        message: `📍 Nouvel emplacement « ${clean} » créé et ajouté à votre liste globale.`,
+      });
     }
     setEditingShelfUid(null);
     setCustomShelfDraft('');
@@ -600,19 +635,85 @@ export default function ShelfPhotoScanner({
       {/* Configuration de la tablette cible + capture photo */}
       <div className={styles.setupCard}>
         <div className={styles.targetRow}>
-          <label htmlFor="shelf-target-input" className={styles.label}>
+          <label htmlFor="shelf-target-select" className={styles.label}>
             📍 Tablette cible pour la prochaine photo :
           </label>
-          <input
-            id="shelf-target-input"
-            type="text"
+          <select
+            id="shelf-target-select"
             value={targetShelf}
-            onChange={(e) => setTargetShelf(e.target.value)}
-            placeholder="Ex: A1, A2, Kallax B1..."
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === '__new__') {
+                setIsAddingTargetShelf(true);
+                setNewTargetShelfDraft('');
+              } else {
+                setTargetShelf(val);
+              }
+            }}
             className={styles.shelfInput}
             disabled={analyzing || saving}
-          />
+          >
+            <option value="">— Choisir une tablette —</option>
+            {allShelfChoices.map((loc) => (
+              <option key={loc} value={loc}>
+                {loc}
+              </option>
+            ))}
+            <option value="__new__">+ Nouvel emplacement…</option>
+          </select>
+          <button
+            type="button"
+            className={styles.addShelfBtn}
+            onClick={() => {
+              setIsAddingTargetShelf((prev) => !prev);
+              setNewTargetShelfDraft('');
+            }}
+            disabled={analyzing || saving}
+          >
+            + Nouvel emplacement
+          </button>
         </div>
+
+        {isAddingTargetShelf && (
+          <div className={styles.newShelfRow}>
+            <input
+              type="text"
+              value={newTargetShelfDraft}
+              onChange={(e) => setNewTargetShelfDraft(e.target.value)}
+              placeholder="Nom du nouvel emplacement (ex: A5, Kallax B2...)"
+              className={styles.newShelfInput}
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleCommitNewTargetShelf();
+                }
+                if (e.key === 'Escape') {
+                  setIsAddingTargetShelf(false);
+                  setNewTargetShelfDraft('');
+                }
+              }}
+            />
+            <button
+              type="button"
+              className={styles.customShelfOkBtn}
+              onClick={handleCommitNewTargetShelf}
+              disabled={!newTargetShelfDraft.trim()}
+            >
+              Ajouter
+            </button>
+            <button
+              type="button"
+              className={styles.customShelfCancelBtn}
+              onClick={() => {
+                setIsAddingTargetShelf(false);
+                setNewTargetShelfDraft('');
+              }}
+            >
+              Annuler
+            </button>
+          </div>
+        )}
 
         {allShelfChoices.length > 0 && (
           <div className={styles.pillsRow}>
@@ -902,7 +1003,7 @@ export default function ShelfPhotoScanner({
                                       {loc}
                                     </option>
                                   ))}
-                                  <option value="__custom__">+ Autre tablette...</option>
+                                  <option value="__custom__">+ Nouvel emplacement…</option>
                                 </select>
                               </div>
                             )}
