@@ -505,14 +505,70 @@
   color: var(--text-main);
 }
 
-.targetBadge {
+.shelfAssignControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   background: #eff6ff;
-  color: #1d4ed8;
   border: 1px solid #bfdbfe;
+  border-radius: 7px;
+  padding: 0.14rem 0.4rem;
+}
+
+.shelfSelect {
+  background: transparent;
+  border: none;
+  color: #1d4ed8;
+  font-size: 0.74rem;
+  font-weight: 800;
+  outline: none;
+  cursor: pointer;
+}
+
+.customShelfInline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.customShelfInput {
+  width: 96px;
+  background: #ffffff;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  padding: 0.18rem 0.45rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-main);
+  outline: none;
+}
+
+.customShelfOkBtn {
+  background: var(--primary);
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
   font-size: 0.72rem;
   font-weight: 800;
-  padding: 0.12rem 0.45rem;
+  cursor: pointer;
+}
+
+.customShelfCancelBtn {
+  background: #f1f5f9;
+  color: var(--text-muted);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.emptyFooter {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.25rem;
 }
 
 .badgesRow {

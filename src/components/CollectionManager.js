@@ -1171,7 +1171,7 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
                         onClick={() => { setIsBarcodeScanOpen(true); setIsMenuOpen(false); }}
                       >
                         <span className={styles.menuItemIcon}>📷</span>
-                        <span>Scanner Étagère (Photo IA / QR)</span>
+                        <span>Scanner Étagère (Photo IA)</span>
                       </button>
 
                       <button 
@@ -1269,13 +1269,12 @@ export default function CollectionManager({ initialGames = [], allMechanics = []
         />
       )}
 
-      {/* Modale de Scanner de Tablette & Inventaire */}
+      {/* Modale de Scanner d'Étagère (Photo IA) */}
       {isBarcodeScanOpen && (
         <BarcodeScanModal
           allGames={games}
           existingLocations={allExistingLocations}
           onClose={() => setIsBarcodeScanOpen(false)}
-          onSelectGame={setSelectedGame}
           onSaveLocations={handleSyncSuccess}
         />
       )}
