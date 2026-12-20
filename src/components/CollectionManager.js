@@ -1269,9 +1269,11 @@ export default function CollectionManager({
         />
       )}
 
-      {/* Modale de synchronisation d'inventaire Google Sheet */}
+      {/* Modale de synchronisation d'inventaire Google Sheet / CSV */}
       {isSyncOpen && (
         <InventorySyncModal 
+          allGames={games}
+          existingLocations={allExistingLocations}
           onClose={() => setIsSyncOpen(false)}
           onSyncSuccess={handleSyncSuccess}
         />

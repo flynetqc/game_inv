@@ -178,58 +178,188 @@ export function calculateTitleSimilarity(titleA, titleB) {
 
 /**
  * Analyse une liste de lignes d'inventaire contre la collection de jeux enregistrés.
- * 
- * @param {Array<{ rawTitle: string, location: string }>} inventoryRows 
- * @param {Array<{ id: number, title: string, location: string, image_url: string }>} catalogGames 
- * @returns Object comportant matchedGames, unmatchedInventory, missingCatalogGames
+ *
+ * @param {Array<{ rawTitle?: string, location?: string, bggId?: string|number }>} inventoryRows
+ * @param {Array<{ id: number, title: string, location?: string, image_url?: string, thumbnail_url?: string, year_published?: number, item_type?: string }>} catalogGames
+ * @param {{ knownLocations?: Record<string, string>, existingLocations?: string[] }} options
  */
-export function matchInventoryToCatalog(inventoryRows, catalogGames) {
+export function matchInventoryToCatalog(inventoryRows, catalogGames, options = {}) {
+  const { knownLocations = {}, existingLocations = [] } = options || {};
+
+  const catalogById = new Map(catalogGames.map((g) => [Number(g.id), g]));
+
+  const getEffectiveLocation = (game) => {
+    if (!game) return null;
+    if (Object.prototype.hasOwnProperty.call(knownLocations, String(game.id))) {
+      const override = knownLocations[String(game.id)];
+      return override && String(override).trim() ? String(override).trim() : null;
+    }
+    return game.location && String(game.location).trim() ? String(game.location).trim() : null;
+  };
+
+  const serializeCandidate = (game, score) => ({
+    id: game.id,
+    title: game.title,
+    year_published: game.year_published ?? null,
+    item_type: game.item_type || 'standalone',
+    location: getEffectiveLocation(game),
+    thumbnail_url: game.thumbnail_url || null,
+    image_url: game.image_url || null,
+    confidence: Math.round(score * 100),
+  });
+
+  const knownLocationSet = new Set();
+  (Array.isArray(existingLocations) ? existingLocations : []).forEach((loc) => {
+    if (loc && String(loc).trim()) knownLocationSet.add(String(loc).trim().toLowerCase());
+  });
+  catalogGames.forEach((g) => {
+    const loc = getEffectiveLocation(g);
+    if (loc) knownLocationSet.add(loc.toLowerCase());
+  });
+
+  const items = [];
   const matched = [];
   const unmatchedInventory = [];
   const matchedCatalogGameIds = new Set();
+  const seenGameIds = new Set();
+  const newLocationsMap = new Map();
 
-  for (const row of inventoryRows) {
-    const rawTitle = row.rawTitle ? row.rawTitle.trim() : '';
-    const newLocation = row.location ? row.location.trim() : '';
-    
-    if (!rawTitle) continue;
+  for (let i = 0; i < inventoryRows.length; i++) {
+    const row = inventoryRows[i];
+    const rawTitle = row.rawTitle ? String(row.rawTitle).trim() : '';
+    const newLocation = row.location ? String(row.location).trim() : '';
+    const rawBggId = row.bggId !== undefined && row.bggId !== null ? String(row.bggId).trim() : '';
+    const parsedBggId = rawBggId && /^\d+$/.test(rawBggId) ? parseInt(rawBggId, 10) : null;
 
-    let bestMatch = null;
-    let highestScore = 0;
+    if (!rawTitle && !parsedBggId) continue;
 
-    for (const game of catalogGames) {
-      const score = calculateTitleSimilarity(rawTitle, game.title);
-      if (score > highestScore) {
-        highestScore = score;
-        bestMatch = game;
+    if (newLocation && !knownLocationSet.has(newLocation.toLowerCase())) {
+      const lowerLoc = newLocation.toLowerCase();
+      if (!newLocationsMap.has(lowerLoc)) {
+        newLocationsMap.set(lowerLoc, newLocation);
       }
     }
 
-    // Seuil de tolérance minimal de 0.55 (55%)
-    if (bestMatch && highestScore >= 0.55) {
-      matchedCatalogGameIds.add(bestMatch.id);
+    let matchedGame = null;
+    let confidence = 0;
+    let matchType = 'none';
+    let alternatives = [];
+    let isAmbiguous = false;
+
+    // 1. Priorité absolue : match exact par BGG_ID
+    if (parsedBggId && catalogById.has(parsedBggId)) {
+      const exactGame = catalogById.get(parsedBggId);
+      matchedGame = serializeCandidate(exactGame, 1);
+      confidence = 100;
+      matchType = 'bgg_id';
+      alternatives = [];
+      isAmbiguous = false;
+    } else if (rawTitle) {
+      // 2. Fallback : fuzzy matching FR/EN
+      const scored = catalogGames
+        .map((game) => ({ game, score: calculateTitleSimilarity(rawTitle, game.title) }))
+        .filter((entry) => entry.score >= 0.35)
+        .sort((a, b) => b.score - a.score);
+
+      const best = scored[0] || null;
+      if (best && best.score >= 0.55) {
+        matchedGame = serializeCandidate(best.game, best.score);
+        confidence = Math.round(best.score * 100);
+        matchType = 'fuzzy';
+        const altEntries = scored.slice(1, 4).filter((entry) => entry.score >= 0.42);
+        alternatives = altEntries.map((entry) => serializeCandidate(entry.game, entry.score));
+        const closeAlternative =
+          altEntries.length > 0 && best.score - altEntries[0].score <= 0.1;
+        isAmbiguous = best.score < 0.82 || closeAlternative;
+      } else {
+        alternatives = scored
+          .slice(0, 3)
+          .map((entry) => serializeCandidate(entry.game, entry.score));
+      }
+    }
+
+    const isDuplicateInCsv = Boolean(matchedGame && seenGameIds.has(matchedGame.id));
+    if (matchedGame) {
+      seenGameIds.add(matchedGame.id);
+      matchedCatalogGameIds.add(matchedGame.id);
+    }
+
+    const existingLocation = matchedGame ? matchedGame.location : null;
+    const alreadyOnSameShelf = Boolean(
+      existingLocation &&
+        newLocation &&
+        existingLocation.toLowerCase() === newLocation.toLowerCase()
+    );
+    const alreadyOnOtherShelf = Boolean(existingLocation && !alreadyOnSameShelf);
+
+    let status = 'ready';
+    if (!matchedGame) {
+      status = 'not_found';
+    } else if (isDuplicateInCsv || alreadyOnSameShelf || alreadyOnOtherShelf) {
+      status = 'duplicate';
+    } else if (isAmbiguous) {
+      status = 'ambiguous';
+    }
+
+    const itemRecord = {
+      rowIndex: i,
+      inventoryTitle: rawTitle || (matchedGame ? matchedGame.title : `BGG #${parsedBggId}`),
+      bggId: parsedBggId,
+      newLocation,
+      matchType,
+      confidence,
+      status,
+      isDuplicateInCsv,
+      existingLocation,
+      alreadyOnSameShelf,
+      alreadyOnOtherShelf,
+      isNewLocation: Boolean(newLocation && newLocationsMap.has(newLocation.toLowerCase())),
+      matchedGame,
+      alternatives,
+    };
+
+    items.push(itemRecord);
+
+    if (matchedGame) {
       matched.push({
-        inventoryTitle: rawTitle,
-        newLocation: newLocation,
-        matchedGame: bestMatch,
-        confidence: Math.round(highestScore * 100),
-        status: newLocation === (bestMatch.location || '') ? 'unchanged' : 'updated'
+        inventoryTitle: itemRecord.inventoryTitle,
+        newLocation,
+        matchedGame,
+        confidence,
+        matchType,
+        status: newLocation === (existingLocation || '') ? 'unchanged' : 'updated',
       });
     } else {
       unmatchedInventory.push({
-        rawTitle: rawTitle,
-        location: newLocation
+        rawTitle: itemRecord.inventoryTitle,
+        bggId: parsedBggId,
+        location: newLocation,
+        alternatives,
       });
     }
   }
 
   // Identifier les jeux du catalogue non présents dans la feuille d'inventaire
-  const missingCatalogGames = catalogGames.filter(g => !matchedCatalogGameIds.has(g.id));
+  const missingCatalogGames = catalogGames
+    .filter((g) => !matchedCatalogGameIds.has(g.id))
+    .map((g) => ({
+      id: g.id,
+      title: g.title,
+      location: getEffectiveLocation(g),
+      year_published: g.year_published ?? null,
+      item_type: g.item_type || 'standalone',
+    }));
+
+  const newLocations = Array.from(newLocationsMap.values()).sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  );
 
   return {
+    items,
     matched,
     unmatchedInventory,
-    missingCatalogGames
+    missingCatalogGames,
+    newLocations,
   };
 }
 
