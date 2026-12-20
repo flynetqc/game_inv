@@ -37,7 +37,7 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
 }
 
-function compressImageToJpeg(file, maxDim = 1800, quality = 0.85) {
+function compressImageToJpeg(file, maxDim = 1280, quality = 0.80) {
   return new Promise((resolve, reject) => {
     const sourceUrl = URL.createObjectURL(file);
     const img = new Image();
@@ -284,7 +284,7 @@ export default function ShelfPhotoScanner({
       );
 
       for (const file of files) {
-        const compressed = await compressImageToJpeg(file, 1800, 0.85);
+        const compressed = await compressImageToJpeg(file, 1280, 0.80);
         previewUrlsRef.current.add(compressed.previewUrl);
 
         const formData = new FormData();
@@ -304,7 +304,9 @@ export default function ShelfPhotoScanner({
           throw new Error(
             data.error ||
               data.geminiError?.message ||
-              `Erreur lors de l'analyse (HTTP ${res.status}).`
+              (res.status === 504
+                ? "Délai dépassé (HTTP 504) : l'analyse photo a pris trop de temps. Réessayez ou photographiez moins de boîtes à la fois."
+                : `Erreur lors de l'analyse (HTTP ${res.status}).`)
           );
         }
 
@@ -775,7 +777,7 @@ export default function ShelfPhotoScanner({
                 <div>
                   <strong>Prenez en photo ou importez une étagère</strong>
                   <p>
-                    Compression auto (max 1800px, JPEG 85%). Enchaînez plusieurs tablettes dans la même session !
+                    Compression auto (max 1280px, JPEG 80%). Enchaînez plusieurs tablettes dans la même session !
                   </p>
                 </div>
               </div>

@@ -13,7 +13,10 @@ const DEFAULT_FLASH_MODELS = [
   'gemini-1.5-flash',
   'gemini-flash-latest',
 ];
-const RETRYABLE_STATUSES = new Set([404, 429, 503]);
+const RETRYABLE_STATUSES = new Set([404, 429, 503, 504]);
+const PER_MODEL_TIMEOUT_MS = 12000;
+const DISCOVERY_TIMEOUT_MS = 4000;
+const TOTAL_BUDGET_MS = 48000;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const SYSTEM_INSTRUCTION = `Tu es un expert en jeux de société (BoardGameGeek) chargé d'analyser des photos d'étagères physiques pour inventorier les boîtes visibles.
@@ -126,19 +129,64 @@ function normalizeModelName(raw) {
   return raw.trim().replace(/^models\//i, '');
 }
 
-async function callGeminiGenerateContent(model, apiKey, payload) {
+async function callGeminiGenerateContent(
+  model,
+  apiKey,
+  basePayload,
+  timeoutMs = PER_MODEL_TIMEOUT_MS
+) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent`;
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify(payload),
-  });
+  // Désactiver le mode réflexion sur Gemini 2.5 Flash pour accélérer fortement la réponse (évite les 504)
+  const payload = /^gemini-2\.5-/i.test(model)
+    ? {
+        ...basePayload,
+        generationConfig: {
+          ...basePayload.generationConfig,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }
+    : basePayload;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+      const secs = Math.max(1, Math.round(timeoutMs / 1000));
+      console.error(`Timeout Gemini API (${secs}s, modèle ${model})`);
+      return {
+        ok: false,
+        status: 504,
+        googleErrorStatus: 'DEADLINE_EXCEEDED',
+        googleErrorMessage: `Délai dépassé (${secs}s) sans réponse du modèle ${model}.`,
+        timedOut: true,
+      };
+    }
+
+    console.error(`Erreur réseau Gemini API (modèle ${model}):`, err?.message || err);
+    return {
+      ok: false,
+      status: 502,
+      googleErrorStatus: 'NETWORK_ERROR',
+      googleErrorMessage: err?.message || 'Erreur réseau vers Gemini.',
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (response.ok) {
     const data = await response.json();
@@ -192,6 +240,7 @@ async function discoverActiveFlashModel(apiKey, excludedModels = new Set()) {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
       method: 'GET',
       headers: { 'x-goog-api-key': apiKey },
+      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -345,17 +394,26 @@ export async function POST(request) {
       },
     };
 
+    const startedAt = Date.now();
     const triedModels = new Set();
     const attemptErrors = [];
     let geminiData = null;
     let successfulModel = null;
     let stoppedOnFatalError = false;
+    let budgetExceeded = false;
 
     for (let i = 0; i < modelsToTry.length; i++) {
+      const remainingMs = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+      if (remainingMs < 3000) {
+        budgetExceeded = true;
+        break;
+      }
+
       const model = modelsToTry[i];
       triedModels.add(model);
 
-      const result = await callGeminiGenerateContent(model, apiKey, payload);
+      const attemptTimeoutMs = Math.min(PER_MODEL_TIMEOUT_MS, remainingMs);
+      const result = await callGeminiGenerateContent(model, apiKey, payload, attemptTimeoutMs);
       if (result.ok) {
         geminiData = result.data;
         successfulModel = model;
@@ -374,17 +432,29 @@ export async function POST(request) {
         break;
       }
 
-      if (i < modelsToTry.length - 1 && (result.status === 503 || result.status === 429)) {
-        await delay(1000);
+      const afterAttemptRemainingMs = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+      if (
+        i < modelsToTry.length - 1 &&
+        (result.status === 503 || result.status === 429) &&
+        afterAttemptRemainingMs > 5000
+      ) {
+        await delay(800);
       }
     }
 
-    // Dernier recours : découvrir un modèle Flash actif non encore essayé si tous ont échoué sur 404/429/503
-    if (!geminiData && !stoppedOnFatalError) {
+    // Dernier recours : découvrir un modèle Flash actif non encore essayé si budget restant suffisant
+    const remainingBeforeDiscoveryMs = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+    if (!geminiData && !stoppedOnFatalError && !budgetExceeded && remainingBeforeDiscoveryMs >= 8000) {
       const discoveredModel = await discoverActiveFlashModel(apiKey, triedModels);
-      if (discoveredModel) {
+      const remainingAfterDiscoveryMs = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+      if (discoveredModel && remainingAfterDiscoveryMs >= 3000) {
         triedModels.add(discoveredModel);
-        const result = await callGeminiGenerateContent(discoveredModel, apiKey, payload);
+        const result = await callGeminiGenerateContent(
+          discoveredModel,
+          apiKey,
+          payload,
+          Math.min(PER_MODEL_TIMEOUT_MS, remainingAfterDiscoveryMs)
+        );
         if (result.ok) {
           geminiData = result.data;
           successfulModel = discoveredModel;
@@ -402,33 +472,47 @@ export async function POST(request) {
     if (!geminiData) {
       const last = attemptErrors[attemptErrors.length - 1] || {
         model: modelsToTry[0],
-        status: 502,
-        code: null,
-        message: null,
+        status: budgetExceeded ? 504 : 502,
+        code: budgetExceeded ? 'DEADLINE_EXCEEDED' : null,
+        message: budgetExceeded
+          ? "Délai global dépassé avant qu'un modèle Gemini ne réponde."
+          : null,
       };
       const attemptsSummary = attemptErrors
         .map((a) => `${a.model}: HTTP ${a.status}`)
         .join(', ');
 
+      const hasTimeout =
+        budgetExceeded || last.status === 504 || attemptErrors.some((a) => a.status === 504);
+
       const errorMessage =
-        attemptErrors.length > 1
-          ? `Erreur Gemini : tous les modèles ont échoué (${attemptsSummary}). Dernier message (${last.model})${last.message ? ` : ${last.message}` : '.'}`
-          : last.message
-            ? `Erreur Gemini (HTTP ${last.status}, modèle ${last.model}) : ${last.message}`
-            : `Erreur Gemini (HTTP ${last.status}, modèle ${last.model}).`;
+        hasTimeout && !stoppedOnFatalError
+          ? `Délai dépassé (HTTP 504) : aucun modèle Gemini n'a répondu à temps${attemptsSummary ? ` (${attemptsSummary})` : ''}. Réessayez ou photographiez moins de boîtes à la fois.`
+          : attemptErrors.length > 1
+            ? `Erreur Gemini : tous les modèles ont échoué (${attemptsSummary}). Dernier message (${last.model})${last.message ? ` : ${last.message}` : '.'}`
+            : last.message
+              ? `Erreur Gemini (HTTP ${last.status}, modèle ${last.model}) : ${last.message}`
+              : `Erreur Gemini (HTTP ${last.status}, modèle ${last.model}).`;
+
+      const responseStatus =
+        hasTimeout && !stoppedOnFatalError
+          ? 504
+          : last.status >= 400 && last.status < 500
+            ? last.status
+            : 502;
 
       return NextResponse.json(
         {
           error: errorMessage,
           geminiError: {
-            status: last.status,
+            status: responseStatus,
             model: last.model,
             code: last.code,
             message: last.message,
             attempts: attemptErrors,
           },
         },
-        { status: last.status >= 400 && last.status < 500 ? last.status : 502 }
+        { status: responseStatus }
       );
     }
     const rawJsonText =
