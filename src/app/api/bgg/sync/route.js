@@ -8,6 +8,9 @@ import {
   getGames
 } from '@/lib/db';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -40,6 +43,8 @@ export async function POST(request) {
 
     let newCount = 0;
     let updatedCount = 0;
+    let ownedCount = 0;
+    let preorderedCount = 0;
     let expansionCount = 0;
     let standaloneCount = 0;
 
@@ -48,6 +53,11 @@ export async function POST(request) {
         updatedCount++;
       } else {
         newCount++;
+      }
+      if (game.status?.own) {
+        ownedCount++;
+      } else if (game.status?.preordered) {
+        preorderedCount++;
       }
       insertOrUpdateGame(game);
       if (game.item_type === 'expansion' || game.item_type === 'standalone') {
@@ -62,10 +72,12 @@ export async function POST(request) {
 
     return NextResponse.json({
       success: true,
-      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${newCount} nouveau(x), ${updatedCount} mis à jour, ${expansionCount} extension(s)).`,
+      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${ownedCount} possédé(s), ${preorderedCount} précommandé(s), ${expansionCount} extension(s)).`,
       total: bggGames.length,
       newCount,
       updatedCount,
+      ownedCount,
+      preorderedCount,
       expansionCount,
       standaloneCount,
       games: refreshedGames
