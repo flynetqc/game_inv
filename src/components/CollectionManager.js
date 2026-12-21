@@ -82,6 +82,7 @@ export default function CollectionManager({
   const menuRef = useRef(null);
   const expansionLinksRef = useRef({});
   const expansionLinksSaveTimerRef = useRef(null);
+  const excludedForTradeIdsRef = useRef([]);
   
   // Quick location edit states
   const [quickEditGame, setQuickEditGame] = useState(null);
@@ -123,6 +124,19 @@ export default function CollectionManager({
         if (parsedLinks && typeof parsedLinks === 'object' && !Array.isArray(parsedLinks)) {
           expansionLinksRef.current = { ...expansionLinksRef.current, ...parsedLinks };
           setGames(prevGames => applyExpansionLinks(prevGames, parsedLinks));
+        }
+      }
+
+      const savedExcludedForTrade = localStorage.getItem('geekshelf_excluded_fortrade_ids');
+      if (savedExcludedForTrade) {
+        const parsedExcluded = JSON.parse(savedExcludedForTrade);
+        if (Array.isArray(parsedExcluded)) {
+          const cleanExcluded = parsedExcluded.map(String).filter(Boolean);
+          excludedForTradeIdsRef.current = cleanExcluded;
+          if (cleanExcluded.length > 0) {
+            const excludedSet = new Set(cleanExcluded);
+            setGames(prevGames => prevGames.filter(g => !excludedSet.has(getIdKey(g))));
+          }
         }
       }
 
@@ -198,6 +212,24 @@ export default function CollectionManager({
             }
           }
 
+          const metaForTradeRow = data.find(item => item.game_id === -5);
+          if (metaForTradeRow && typeof metaForTradeRow.location === 'string' && metaForTradeRow.location.trim()) {
+            try {
+              const parsedExcluded = JSON.parse(metaForTradeRow.location);
+              if (Array.isArray(parsedExcluded)) {
+                const cleanExcluded = parsedExcluded.map(String).filter(Boolean);
+                excludedForTradeIdsRef.current = cleanExcluded;
+                localStorage.setItem('geekshelf_excluded_fortrade_ids', JSON.stringify(cleanExcluded));
+                if (cleanExcluded.length > 0) {
+                  const excludedSet = new Set(cleanExcluded);
+                  setGames(prevGames => prevGames.filter(g => !excludedSet.has(getIdKey(g))));
+                }
+              }
+            } catch (parseErr) {
+              console.warn("Impossible de lire la liste For Trade depuis Supabase:", parseErr);
+            }
+          }
+
           const cloudMap = new Map(
             data.filter(item => item.game_id && item.game_id > 0).map(item => [item.game_id, item])
           );
@@ -263,6 +295,19 @@ export default function CollectionManager({
                 expansionLinksRef.current = mergedLinks;
                 localStorage.setItem('geekshelf_expansion_links', JSON.stringify(mergedLinks));
                 setGames(prevGames => applyExpansionLinks(prevGames, mergedLinks));
+              }
+            } catch {}
+          } else if (row.game_id === -5 && typeof row.location === 'string' && row.location.trim()) {
+            try {
+              const parsedExcluded = JSON.parse(row.location);
+              if (Array.isArray(parsedExcluded)) {
+                const cleanExcluded = parsedExcluded.map(String).filter(Boolean);
+                excludedForTradeIdsRef.current = cleanExcluded;
+                localStorage.setItem('geekshelf_excluded_fortrade_ids', JSON.stringify(cleanExcluded));
+                if (cleanExcluded.length > 0) {
+                  const excludedSet = new Set(cleanExcluded);
+                  setGames(prevGames => prevGames.filter(g => !excludedSet.has(getIdKey(g))));
+                }
               }
             } catch {}
           } else if (row.game_id > 0) {
@@ -493,31 +538,68 @@ export default function CollectionManager({
     }
   };
 
-  const handleImportOrSyncSuccess = (refreshedGames) => {
+  // Persiste la liste des IDs BGG marqués "For Trade" (localStorage + meta row Supabase game_id: -5)
+  // pour éviter leur réapparition après un redémarrage Vercel sur boardgames.db statique
+  const persistExcludedForTradeIds = async (ids = []) => {
+    const cleanIds = Array.from(new Set(ids.map(String).filter(Boolean)));
+    excludedForTradeIdsRef.current = cleanIds;
+
+    try {
+      localStorage.setItem('geekshelf_excluded_fortrade_ids', JSON.stringify(cleanIds));
+    } catch (e) {
+      console.error("Erreur sauvegarde localStorage exclusions For Trade:", e);
+    }
+
+    if (supabase) {
+      try {
+        await supabase.from('game_overrides').upsert({
+          game_id: -5,
+          location: JSON.stringify(cleanIds),
+          updated_at: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.warn("Erreur sync Supabase exclusions For Trade:", err);
+      }
+    }
+  };
+
+  const handleImportOrSyncSuccess = (refreshedGames, excludedForTradeIds) => {
+    const hasExcludedList = Array.isArray(excludedForTradeIds);
+    const activeExcludedIds = hasExcludedList
+      ? Array.from(new Set(excludedForTradeIds.map(String).filter(Boolean)))
+      : excludedForTradeIdsRef.current;
+
+    if (hasExcludedList) {
+      persistExcludedForTradeIds(activeExcludedIds);
+    }
+    const excludedSet = new Set(activeExcludedIds);
+
     if (Array.isArray(refreshedGames) && refreshedGames.length > 0) {
       setGames(prevGames => {
         const prevMap = new Map(prevGames.map(g => [getIdKey(g), g]));
-        const nextGames = refreshedGames.map(rg => {
-          const existing = prevMap.get(getIdKey(rg));
-          const mergedParentId = hasParentId(rg)
-            ? rg.parent_bgg_id
-            : existing && hasParentId(existing)
-              ? existing.parent_bgg_id
-              : null;
-          const mergedParentName = hasParentId(rg)
-            ? rg.parent_name ?? null
-            : existing && hasParentId(existing)
-              ? existing.parent_name ?? null
-              : null;
-          return {
-            ...rg,
-            location: existing?.location !== undefined ? existing.location : rg.location,
-            barcode: existing?.barcode !== undefined ? existing.barcode : rg.barcode,
-            customTags: existing?.customTags || rg.customTags,
-            parent_bgg_id: mergedParentId,
-            parent_name: mergedParentName,
-          };
-        });
+        const nextGames = refreshedGames
+          .filter(rg => !excludedSet.has(getIdKey(rg)))
+          .map(rg => {
+            const existing = prevMap.get(getIdKey(rg));
+            const mergedParentId = hasParentId(rg)
+              ? rg.parent_bgg_id
+              : existing && hasParentId(existing)
+                ? existing.parent_bgg_id
+                : null;
+            const mergedParentName = hasParentId(rg)
+              ? rg.parent_name ?? null
+              : existing && hasParentId(existing)
+                ? existing.parent_name ?? null
+                : null;
+            return {
+              ...rg,
+              location: existing?.location !== undefined ? existing.location : rg.location,
+              barcode: existing?.barcode !== undefined ? existing.barcode : rg.barcode,
+              customTags: existing?.customTags || rg.customTags,
+              parent_bgg_id: mergedParentId,
+              parent_name: mergedParentName,
+            };
+          });
         return applyExpansionLinks(nextGames, expansionLinksRef.current);
       });
 

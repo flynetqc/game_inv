@@ -876,3 +876,33 @@ export function searchGamesByKeywords(keywords = []) {
     return [];
   }
 }
+
+/**
+ * Supprime de la table SQLite locale les jeux correspondant aux IDs BGG fournis
+ * (ex: jeux marqués "For Trade" sur BGG). Ne touche jamais à Supabase game_overrides.
+ */
+export function deleteGamesByIds(ids = []) {
+  try {
+    const database = getDb();
+    if (!database || !Array.isArray(ids) || ids.length === 0) return 0;
+
+    const cleanIds = Array.from(
+      new Set(ids.map((v) => parseInt(v, 10)).filter((n) => !isNaN(n) && n > 0))
+    );
+    if (cleanIds.length === 0) return 0;
+
+    let deletedTotal = 0;
+    const chunkSize = 200;
+    for (let i = 0; i < cleanIds.length; i += chunkSize) {
+      const chunk = cleanIds.slice(i, i + chunkSize);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const stmt = database.prepare(`DELETE FROM games WHERE id IN (${placeholders})`);
+      const res = stmt.run(...chunk);
+      deletedTotal += Number(res?.changes || 0);
+    }
+    return deletedTotal;
+  } catch (e) {
+    console.warn("Erreur suppression jeux SQLite (deleteGamesByIds):", e);
+    return 0;
+  }
+}

@@ -270,14 +270,16 @@ async function fetchCollectionXml(url, headers, activeUser) {
 }
 
 /**
- * Récupère l'ensemble de la collection possédée OU précommandée (own=1 OR preordered=1, prevowned=0)
+ * Récupère l'ensemble de la collection possédée OU précommandée (own=1 OR preordered=1, prevowned=0, trade=0)
  * d'un utilisateur BGG via l'API XML2.
- * IMPORTANT : sur l'API XML2 de BGG, combiner own=1&preordered=1 dans une seule requête agit comme un ET logique.
+ * IMPORTANT : sur l'API XML2 de BGG, combiner own=1&preordered=1 dans une seule requête agit comme un ET logique,
+ * et le paramètre d'exclusion pour "For Trade" est trade=0 (l'attribut XML étant fortrade="1").
  * On lance donc des requêtes séparées puis on fusionne/dédoublonne par ID.
- * Interroge aussi subtype=boardgameexpansion pour distinguer fiablement les extensions des jeux de base.
+ * Interroge aussi subtype=boardgameexpansion pour distinguer fiablement les extensions des jeux de base,
+ * et trade=1&brief=1 pour recenser et exclure explicitement les jeux "For Trade".
  * @param {string} username Nom d'utilisateur BGG (ex: 'flynetqc')
  * @param {string} token Clé d'API Bearer de BGG
- * @returns {Promise<Array>} Liste des jeux de la collection
+ * @returns {Promise<{ games: Array, excludedForTradeIds: Array<number>, excludedForTradeCount: number }>}
  */
 export async function fetchBggUserCollection(username = 'flynetqc', token = '') {
   const activeUser = username || process.env.BGG_USERNAME || 'flynetqc';
@@ -285,10 +287,11 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
   const encodedUser = encodeURIComponent(activeUser);
   const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-  const ownedUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&stats=1&own=1&prevowned=0`;
-  const preorderedUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&stats=1&preordered=1&prevowned=0`;
-  const ownedExpUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&own=1&prevowned=0&subtype=boardgameexpansion`;
-  const preorderedExpUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&preordered=1&prevowned=0&subtype=boardgameexpansion`;
+  const ownedUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&stats=1&own=1&prevowned=0&trade=0`;
+  const preorderedUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&stats=1&preordered=1&prevowned=0&trade=0`;
+  const ownedExpUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&own=1&prevowned=0&trade=0&subtype=boardgameexpansion`;
+  const preorderedExpUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&preordered=1&prevowned=0&trade=0&subtype=boardgameexpansion`;
+  const forTradeUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&trade=1&brief=1`;
 
   const headers = {
     'User-Agent': 'GeekShelf/1.0.0 (Local board game collection manager; client-side/self-hosted)'
@@ -297,11 +300,11 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
     headers['Authorization'] = `Bearer ${activeToken.trim()}`;
   }
 
-  // 1. Jeux possédés (own=1, prevowned=0)
+  // 1. Jeux possédés (own=1, prevowned=0, trade=0)
   const ownedXml = await fetchCollectionXml(ownedUrl, headers, activeUser);
   const ownedItems = parseBggCollectionXml(ownedXml);
 
-  // 2. Jeux précommandés (preordered=1, prevowned=0)
+  // 2. Jeux précommandés (preordered=1, prevowned=0, trade=0)
   let preorderedItems = [];
   try {
     await pause(350);
@@ -311,15 +314,44 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
     console.warn("Impossible de récupérer les jeux précommandés depuis BGG:", err.message);
   }
 
+  // 2b. Jeux marqués "For Trade" (trade=1&brief=1) pour exclusion explicite et nettoyage local
+  const forTradeMap = new Map();
+  try {
+    await pause(350);
+    const forTradeXml = await fetchCollectionXml(forTradeUrl, headers, activeUser);
+    const forTradeItems = parseBggCollectionXml(forTradeXml);
+    for (const ftItem of forTradeItems) {
+      if (!isNaN(ftItem.id) && ftItem.id > 0) {
+        forTradeMap.set(ftItem.id, ftItem.title || `#${ftItem.id}`);
+      }
+    }
+  } catch (err) {
+    console.warn("Impossible de récupérer la liste For Trade depuis BGG:", err.message);
+  }
+
   // Fusion / dédoublonnage par ID avec filtrage défensif sur <status>
   const mergedMap = new Map();
   for (const item of [...ownedItems, ...preorderedItems]) {
     if (item.status?.prevowned) continue;
+    if (item.status?.fortrade || forTradeMap.has(item.id)) {
+      if (!forTradeMap.has(item.id) && !isNaN(item.id) && item.id > 0) {
+        forTradeMap.set(item.id, item.title || `#${item.id}`);
+      }
+      continue;
+    }
     if (item.hasStatus && !item.status?.own && !item.status?.preordered) continue;
 
     const existing = mergedMap.get(item.id);
     if (!existing) {
-      mergedMap.set(item.id, item);
+      mergedMap.set(item.id, {
+        ...item,
+        status: {
+          own: Boolean(item.status?.own),
+          preordered: Boolean(item.status?.preordered),
+          prevowned: false,
+          fortrade: false,
+        },
+      });
     } else {
       mergedMap.set(item.id, {
         ...existing,
@@ -332,6 +364,7 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
           own: Boolean(existing.status?.own || item.status?.own),
           preordered: Boolean(existing.status?.preordered || item.status?.preordered),
           prevowned: false,
+          fortrade: false,
         },
       });
     }
@@ -339,7 +372,7 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
 
   const items = Array.from(mergedMap.values());
 
-  // 3. Sous-type boardgameexpansion pour own=1 et preordered=1 (prevowned=0)
+  // 3. Sous-type boardgameexpansion pour own=1 et preordered=1 (prevowned=0, trade=0)
   // BGG /collection renvoie souvent subtype="boardgame" sur tout sans ce filtre explicite
   let expansionIds = null;
   try {
@@ -362,7 +395,7 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
     console.warn("Impossible de récupérer le sous-type boardgameexpansion depuis BGG:", err.message);
   }
 
-  return items.map((item) => {
+  const finalItems = items.map((item) => {
     if (expansionIds !== null) {
       const isExp = expansionIds.has(item.id) || item.item_type === 'expansion';
       return { ...item, item_type: isExp ? 'expansion' : 'standalone' };
@@ -370,6 +403,12 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
     // Si l'appel des extensions a échoué, laisser null pour préserver les types existants en DB via coalesce
     return { ...item, item_type: item.item_type === 'expansion' ? 'expansion' : null };
   });
+
+  return {
+    games: finalItems,
+    excludedForTradeIds: Array.from(forTradeMap.keys()),
+    excludedForTradeCount: forTradeMap.size,
+  };
 }
 
 /**
@@ -430,6 +469,7 @@ export function parseBggCollectionXml(xmlText) {
       own: String(statusObj?.['@_own'] ?? '') === '1',
       preordered: String(statusObj?.['@_preordered'] ?? '') === '1',
       prevowned: String(statusObj?.['@_prevowned'] ?? '') === '1',
+      fortrade: String(statusObj?.['@_fortrade'] ?? '') === '1',
     };
 
     return {

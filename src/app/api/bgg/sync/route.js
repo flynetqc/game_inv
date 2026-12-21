@@ -4,6 +4,7 @@ import {
   insertOrUpdateGame,
   updateGameItemType,
   updateGameTypeAndParent,
+  deleteGamesByIds,
   setSetting,
   getSetting,
   getGames
@@ -30,7 +31,19 @@ export async function POST(request) {
     }
 
     console.log(`Démarrage de la synchronisation BGG pour ${username}...`);
-    const bggGames = await fetchBggUserCollection(username, token);
+    const {
+      games: bggGames = [],
+      excludedForTradeIds = [],
+      excludedForTradeCount = 0,
+    } = await fetchBggUserCollection(username, token);
+
+    const removedForTradeFromDbCount =
+      excludedForTradeIds.length > 0 ? deleteGamesByIds(excludedForTradeIds) : 0;
+    const excludedForTradeSet = new Set(excludedForTradeIds.map(String));
+
+    console.log(
+      `[BGG Sync] ${excludedForTradeCount} jeu(x) "For Trade" exclu(s) (${removedForTradeFromDbCount} retiré(s) de la base locale).`
+    );
 
     if (!bggGames || bggGames.length === 0) {
       return NextResponse.json({
@@ -119,12 +132,19 @@ export async function POST(request) {
     // Extensions qui n'ont toujours pas de parent_bgg_id après cet appel (le frontend peut chaîner la suite)
     const pendingExpansionIds = expansionsNeedingParent.filter(id => !enrichedSet.has(String(id)));
 
-    // Récupérer la collection fraîche
-    const refreshedGames = getGames();
+    // Récupérer la collection fraîche (avec filtre défensif contre les jeux For Trade)
+    const refreshedGames = (getGames() || []).filter(
+      (g) => !excludedForTradeSet.has(String(g.id))
+    );
+
+    const forTradeLabel =
+      excludedForTradeCount > 1
+        ? `${excludedForTradeCount} jeux « For Trade » exclus`
+        : `${excludedForTradeCount} jeu « For Trade » exclu`;
 
     return NextResponse.json({
       success: true,
-      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${ownedCount} possédé(s), ${preorderedCount} précommandé(s), ${expansionCount} extension(s)${parentLinkedCount > 0 ? `, ${parentLinkedCount} liée(s) à leur jeu de base` : ''}).`,
+      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${ownedCount} possédé(s), ${preorderedCount} précommandé(s), ${expansionCount} extension(s), ${forTradeLabel}${removedForTradeFromDbCount > 0 ? ` dont ${removedForTradeFromDbCount} retiré(s) de la base` : ''}${parentLinkedCount > 0 ? `, ${parentLinkedCount} liée(s) à leur jeu de base` : ''}).`,
       total: bggGames.length,
       newCount,
       updatedCount,
@@ -133,6 +153,9 @@ export async function POST(request) {
       expansionCount,
       standaloneCount,
       parentLinkedCount,
+      excludedForTradeCount,
+      excludedForTradeIds,
+      removedForTradeFromDbCount,
       pendingExpansionIds,
       games: refreshedGames
     });

@@ -209,7 +209,7 @@ export default function ImportModal({
 
       setResult(finalResult);
       if (onImportSuccess) {
-        onImportSuccess(finalGames);
+        onImportSuccess(finalGames, data.excludedForTradeIds || []);
       }
     } catch (err) {
       console.error(err);
