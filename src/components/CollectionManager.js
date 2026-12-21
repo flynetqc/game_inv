@@ -1357,6 +1357,8 @@ export default function CollectionManager({
         <GameDetailModal 
           game={selectedGame} 
           allCustomTags={allCustomTags}
+          existingLocations={allExistingLocations}
+          onLocationCreated={handleAdminLocationCreated}
           onClose={() => setSelectedGame(null)}
           onUpdateGame={(gameId, fields) => {
             handleUpdateGame(gameId, fields);

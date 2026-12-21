@@ -3,7 +3,14 @@
 import { useState } from 'react';
 import styles from './GameDetailModal.module.css';
 
-export default function GameDetailModal({ game, allCustomTags = [], onClose, onUpdateGame }) {
+export default function GameDetailModal({
+  game,
+  allCustomTags = [],
+  existingLocations = [],
+  onLocationCreated,
+  onClose,
+  onUpdateGame,
+}) {
   const [location, setLocation] = useState(game.location || '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -99,6 +106,8 @@ export default function GameDetailModal({ game, allCustomTags = [], onClose, onU
     setSaving(true);
     setError(null);
 
+    const cleanLocation = location.trim();
+
     try {
       const response = await fetch('/api/games/update', {
         method: 'PATCH',
@@ -107,7 +116,7 @@ export default function GameDetailModal({ game, allCustomTags = [], onClose, onU
         },
         body: JSON.stringify({
           id: game.id,
-          location: location.trim(),
+          location: cleanLocation,
         }),
       });
 
@@ -117,7 +126,15 @@ export default function GameDetailModal({ game, allCustomTags = [], onClose, onU
         throw new Error(data.error || "Une erreur est survenue lors de l'enregistrement.");
       }
 
-      onUpdateGame(game.id, { location: location.trim(), customTags });
+      if (
+        cleanLocation &&
+        onLocationCreated &&
+        !existingLocations.some((loc) => loc.toLowerCase() === cleanLocation.toLowerCase())
+      ) {
+        onLocationCreated(cleanLocation);
+      }
+
+      onUpdateGame(game.id, { location: cleanLocation, customTags });
       onClose();
     } catch (err) {
       console.error(err);
@@ -191,6 +208,31 @@ export default function GameDetailModal({ game, allCustomTags = [], onClose, onU
                 className={styles.input}
                 disabled={saving}
               />
+
+              {existingLocations.length > 0 && (
+                <div className={styles.locationSuggestions}>
+                  <span className={styles.locationSuggestionsLabel}>Emplacements existants :</span>
+                  <div className={styles.locationSuggestionsList}>
+                    {existingLocations.map((loc) => {
+                      const isActive = location.trim().toLowerCase() === loc.toLowerCase();
+                      return (
+                        <button
+                          type="button"
+                          key={loc}
+                          className={`${styles.locationSuggestionPill} ${
+                            isActive ? styles.locationSuggestionPillActive : ''
+                          }`}
+                          onClick={() => setLocation(loc)}
+                          disabled={saving}
+                        >
+                          {loc}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {error && <div className={styles.error}>{error}</div>}
               
               <div className={styles.formActions}>
