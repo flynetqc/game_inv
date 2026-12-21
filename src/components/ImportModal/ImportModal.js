@@ -3,7 +3,12 @@
 import { useState, useRef, useEffect } from 'react';
 import styles from './ImportModal.module.css';
 
-export default function ImportModal({ onClose, onImportSuccess }) {
+export default function ImportModal({
+  onClose,
+  onImportSuccess,
+  existingGames = [],
+  onExpansionLinksResolved,
+}) {
   const [activeTab, setActiveTab] = useState('bgg'); // 'bgg' ou 'csv'
   
   // États BGG API
@@ -106,10 +111,105 @@ export default function ImportModal({ onClose, onImportSuccess }) {
         throw new Error(data.error || "Une erreur est survenue lors de la synchronisation BGG.");
       }
 
-      setResult(data);
       setStatusText(data.message || "Synchronisation BGG terminée avec succès !");
+
+      let finalGames = Array.isArray(data.games) ? [...data.games] : [];
+      const existingById = new Map(existingGames.map(g => [String(g.id), g]));
+
+      // Identifier les extensions sans parent_bgg_id (dans la réponse sync ou dans l'état existant)
+      const pendingSet = new Set();
+      if (Array.isArray(data.pendingExpansionIds)) {
+        data.pendingExpansionIds.forEach(id => pendingSet.add(String(id)));
+      }
+      finalGames.forEach(g => {
+        const existing = existingById.get(String(g.id));
+        const hasParent =
+          (g.parent_bgg_id !== null && g.parent_bgg_id !== undefined && String(g.parent_bgg_id).trim() !== '') ||
+          (existing?.parent_bgg_id !== null && existing?.parent_bgg_id !== undefined && String(existing.parent_bgg_id).trim() !== '');
+        if (g.item_type === 'expansion' && !hasParent) {
+          pendingSet.add(String(g.id));
+        }
+      });
+
+      const pendingIds = Array.from(pendingSet);
+      let extraLinkedCount = 0;
+
+      if (pendingIds.length > 0) {
+        const batchSize = 20;
+        const totalBatches = Math.ceil(pendingIds.length / batchSize);
+        const resolvedMap = new Map();
+
+        for (let i = 0; i < pendingIds.length; i += batchSize) {
+          const batchNum = Math.floor(i / batchSize) + 1;
+          const batchIds = pendingIds.slice(i, i + batchSize);
+          setStatusText(
+            `Liaison des extensions aux jeux de base : lot ${batchNum} / ${totalBatches} (${extraLinkedCount} liée${extraLinkedCount > 1 ? 's' : ''})…`
+          );
+
+          if (i > 0) {
+            await new Promise(resolve => setTimeout(resolve, 900));
+          }
+
+          try {
+            const linkRes = await fetch('/api/bgg/fix-types', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ids: batchIds }),
+            });
+            if (!linkRes.ok) continue;
+            const linkData = await linkRes.json().catch(() => ({}));
+            const batchEntries =
+              Array.isArray(linkData.resolved) && linkData.resolved.length > 0
+                ? linkData.resolved
+                : Array.isArray(linkData.parentUpdates)
+                  ? linkData.parentUpdates
+                  : [];
+
+            if (batchEntries.length > 0) {
+              batchEntries.forEach(entry => {
+                resolvedMap.set(String(entry.id), entry);
+                if (entry.parent_bgg_id !== null && entry.parent_bgg_id !== undefined) {
+                  extraLinkedCount++;
+                }
+              });
+              if (onExpansionLinksResolved) {
+                onExpansionLinksResolved(batchEntries);
+              }
+            }
+          } catch (linkErr) {
+            console.warn(`Liaison des extensions échouée pour le lot ${batchNum}:`, linkErr);
+          }
+        }
+
+        if (resolvedMap.size > 0 && finalGames.length > 0) {
+          finalGames = finalGames.map(g => {
+            const resolved = resolvedMap.get(String(g.id));
+            if (!resolved) return g;
+            return {
+              ...g,
+              item_type: resolved.newType ?? resolved.item_type ?? g.item_type,
+              parent_bgg_id:
+                resolved.parent_bgg_id !== undefined ? resolved.parent_bgg_id : g.parent_bgg_id,
+              parent_name:
+                resolved.parent_name !== undefined ? resolved.parent_name : g.parent_name,
+            };
+          });
+        }
+      }
+
+      const finalResult =
+        extraLinkedCount > 0
+          ? {
+              ...data,
+              parentLinkedCount: (data.parentLinkedCount || 0) + extraLinkedCount,
+              message: `${data.message} (+${extraLinkedCount} extension${extraLinkedCount > 1 ? 's' : ''} reliée${extraLinkedCount > 1 ? 's' : ''} automatiquement)`,
+              games: finalGames,
+            }
+          : { ...data, games: finalGames };
+
+      setResult(finalResult);
       if (onImportSuccess) {
-        onImportSuccess(data.games);
+        onImportSuccess(finalGames);
       }
     } catch (err) {
       console.error(err);

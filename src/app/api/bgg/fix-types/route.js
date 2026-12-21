@@ -90,6 +90,7 @@ export async function POST(request) {
       return NextResponse.json({
         success: true,
         processed: 0,
+        resolved: [],
         updated: [],
         parentUpdates: [],
         toExpansionCount: 0,
@@ -100,7 +101,9 @@ export async function POST(request) {
       });
     }
 
+    const existingIdSet = new Set((getGames() || []).map((g) => String(g.id)));
     const details = await fetchBggDetails(batchIds, token);
+    const resolved = [];
     const updated = [];
     const parentUpdates = [];
     let toExpansionCount = 0;
@@ -110,8 +113,21 @@ export async function POST(request) {
 
     for (const detail of details) {
       const newType = detail.item_type === 'expansion' ? 'expansion' : 'standalone';
-      const newParentId = newType === 'expansion' ? (detail.parent_bgg_id ?? null) : null;
-      const newParentName = newType === 'expansion' ? (detail.parent_name ?? null) : null;
+      let newParentId = null;
+      let newParentName = null;
+
+      if (newType === 'expansion') {
+        if (Array.isArray(detail.parent_candidates) && detail.parent_candidates.length > 0) {
+          const matchedCandidate =
+            detail.parent_candidates.find((c) => existingIdSet.has(String(c.id))) ||
+            detail.parent_candidates[0];
+          newParentId = matchedCandidate?.id ?? null;
+          newParentName = matchedCandidate?.name ?? null;
+        } else {
+          newParentId = detail.parent_bgg_id ?? null;
+          newParentName = detail.parent_name ?? null;
+        }
+      }
 
       const dbGame = getGameById(detail.id);
       const oldType =
@@ -120,19 +136,27 @@ export async function POST(request) {
       const oldParentId = dbGame?.parent_bgg_id ?? null;
       const oldParentName = dbGame?.parent_name ?? null;
 
+      const resolvedEntry = {
+        id: detail.id,
+        title: dbGame?.title || detail.title,
+        item_type: newType,
+        newType,
+        parent_bgg_id: newParentId,
+        parent_name: newParentName,
+      };
+      resolved.push(resolvedEntry);
+
       const typeChanged = oldType !== newType;
-      const parentChanged = oldParentId !== newParentId || oldParentName !== newParentName;
+      const parentChanged =
+        String(oldParentId ?? '') !== String(newParentId ?? '') ||
+        String(oldParentName ?? '') !== String(newParentName ?? '');
 
       if (typeChanged || parentChanged) {
         updateGameTypeAndParent(detail.id, newType, newParentId, newParentName);
 
         const changeEntry = {
-          id: detail.id,
-          title: dbGame?.title || detail.title,
+          ...resolvedEntry,
           oldType,
-          newType,
-          parent_bgg_id: newParentId,
-          parent_name: newParentName,
           typeChanged,
           parentChanged,
         };
@@ -159,6 +183,7 @@ export async function POST(request) {
     return NextResponse.json({
       success: true,
       processed: batchIds.length,
+      resolved,
       updated,
       parentUpdates,
       toExpansionCount,

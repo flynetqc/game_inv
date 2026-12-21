@@ -22,6 +22,34 @@ function stripDiacritics(str) {
     .toLowerCase();
 }
 
+function getIdKey(g) {
+  return String(g?.bgg_id ?? g?.id ?? '');
+}
+
+function hasParentId(g) {
+  return (
+    g?.parent_bgg_id !== null &&
+    g?.parent_bgg_id !== undefined &&
+    String(g.parent_bgg_id).trim() !== ''
+  );
+}
+
+function applyExpansionLinks(gamesList, linksMap) {
+  if (!linksMap || typeof linksMap !== 'object') return gamesList;
+  return gamesList.map(game => {
+    const entry = linksMap[getIdKey(game)];
+    if (!entry || typeof entry !== 'object') return game;
+    const hasExplicitParent =
+      entry.p !== undefined && entry.p !== null && String(entry.p).trim() !== '';
+    return {
+      ...game,
+      item_type: entry.t !== undefined && entry.t !== null ? entry.t : game.item_type,
+      parent_bgg_id: entry.p !== undefined ? (hasExplicitParent ? entry.p : null) : game.parent_bgg_id,
+      parent_name: entry.n !== undefined ? entry.n : game.parent_name,
+    };
+  });
+}
+
 export default function CollectionManager({
   initialGames = [],
   allMechanics = [],
@@ -52,6 +80,8 @@ export default function CollectionManager({
   const [challengesData, setChallengesData] = useState(null);
   
   const menuRef = useRef(null);
+  const expansionLinksRef = useRef({});
+  const expansionLinksSaveTimerRef = useRef(null);
   
   // Quick location edit states
   const [quickEditGame, setQuickEditGame] = useState(null);
@@ -84,6 +114,15 @@ export default function CollectionManager({
         const parsedChallenges = JSON.parse(savedChallenges);
         if (parsedChallenges && Array.isArray(parsedChallenges.challenges)) {
           setChallengesData(parsedChallenges);
+        }
+      }
+
+      const savedExpansionLinks = localStorage.getItem('geekshelf_expansion_links');
+      if (savedExpansionLinks) {
+        const parsedLinks = JSON.parse(savedExpansionLinks);
+        if (parsedLinks && typeof parsedLinks === 'object' && !Array.isArray(parsedLinks)) {
+          expansionLinksRef.current = { ...expansionLinksRef.current, ...parsedLinks };
+          setGames(prevGames => applyExpansionLinks(prevGames, parsedLinks));
         }
       }
 
@@ -144,6 +183,21 @@ export default function CollectionManager({
             }
           }
 
+          const metaExpansionLinksRow = data.find(item => item.game_id === -4);
+          if (metaExpansionLinksRow && typeof metaExpansionLinksRow.location === 'string' && metaExpansionLinksRow.location.trim()) {
+            try {
+              const parsedLinks = JSON.parse(metaExpansionLinksRow.location);
+              if (parsedLinks && typeof parsedLinks === 'object' && !Array.isArray(parsedLinks)) {
+                const mergedLinks = { ...expansionLinksRef.current, ...parsedLinks };
+                expansionLinksRef.current = mergedLinks;
+                localStorage.setItem('geekshelf_expansion_links', JSON.stringify(mergedLinks));
+                setGames(prevGames => applyExpansionLinks(prevGames, mergedLinks));
+              }
+            } catch (parseErr) {
+              console.warn("Impossible de lire les liens d'extensions depuis Supabase:", parseErr);
+            }
+          }
+
           const cloudMap = new Map(
             data.filter(item => item.game_id && item.game_id > 0).map(item => [item.game_id, item])
           );
@@ -201,6 +255,16 @@ export default function CollectionManager({
                 localStorage.setItem('geekshelf_bgstats_challenges', JSON.stringify(parsedChallenges));
               }
             } catch {}
+          } else if (row.game_id === -4 && typeof row.location === 'string' && row.location.trim()) {
+            try {
+              const parsedLinks = JSON.parse(row.location);
+              if (parsedLinks && typeof parsedLinks === 'object' && !Array.isArray(parsedLinks)) {
+                const mergedLinks = { ...expansionLinksRef.current, ...parsedLinks };
+                expansionLinksRef.current = mergedLinks;
+                localStorage.setItem('geekshelf_expansion_links', JSON.stringify(mergedLinks));
+                setGames(prevGames => applyExpansionLinks(prevGames, mergedLinks));
+              }
+            } catch {}
           } else if (row.game_id > 0) {
             setGames(prevGames =>
               prevGames.map(game => {
@@ -221,6 +285,9 @@ export default function CollectionManager({
       .subscribe();
 
     return () => {
+      if (expansionLinksSaveTimerRef.current) {
+        clearTimeout(expansionLinksSaveTimerRef.current);
+      }
       supabase.removeChannel(channel);
     };
   }, []);
@@ -362,20 +429,115 @@ export default function CollectionManager({
     }
   };
 
+  // Persiste durablement la carte légère { [id]: { t, p, n } } dans localStorage + Supabase (meta row game_id: -4)
+  // sans jamais toucher aux lignes game_overrides des jeux (game_id > 0)
+  const persistExpansionLinks = (entries = []) => {
+    if (!Array.isArray(entries) || entries.length === 0) return;
+
+    const nextMap = { ...expansionLinksRef.current };
+    let changed = false;
+
+    for (const entry of entries) {
+      const idKey = getIdKey(entry);
+      if (!idKey) continue;
+      const itemType = entry.newType ?? entry.item_type;
+      const parentId = hasParentId(entry) ? entry.parent_bgg_id : null;
+      const parentName =
+        parentId !== null && typeof entry.parent_name === 'string' && entry.parent_name.trim()
+          ? entry.parent_name.trim()
+          : null;
+
+      if (itemType === 'expansion' || parentId !== null || nextMap[idKey]) {
+        const prevEntry = nextMap[idKey];
+        const nextEntry = {
+          t: itemType ?? prevEntry?.t ?? 'standalone',
+          p: parentId,
+          n: parentName,
+        };
+        if (
+          !prevEntry ||
+          prevEntry.t !== nextEntry.t ||
+          String(prevEntry.p ?? '') !== String(nextEntry.p ?? '') ||
+          String(prevEntry.n ?? '') !== String(nextEntry.n ?? '')
+        ) {
+          nextMap[idKey] = nextEntry;
+          changed = true;
+        }
+      }
+    }
+
+    if (!changed) return;
+
+    expansionLinksRef.current = nextMap;
+    try {
+      localStorage.setItem('geekshelf_expansion_links', JSON.stringify(nextMap));
+    } catch (e) {
+      console.error("Erreur sauvegarde localStorage liens extensions:", e);
+    }
+
+    if (supabase) {
+      if (expansionLinksSaveTimerRef.current) {
+        clearTimeout(expansionLinksSaveTimerRef.current);
+      }
+      expansionLinksSaveTimerRef.current = setTimeout(async () => {
+        try {
+          await supabase.from('game_overrides').upsert({
+            game_id: -4,
+            location: JSON.stringify(expansionLinksRef.current),
+            updated_at: new Date().toISOString(),
+          });
+        } catch (err) {
+          console.warn("Erreur sync Supabase liens extensions:", err);
+        }
+      }, 800);
+    }
+  };
+
   const handleImportOrSyncSuccess = (refreshedGames) => {
     if (Array.isArray(refreshedGames) && refreshedGames.length > 0) {
       setGames(prevGames => {
-        const prevMap = new Map(prevGames.map(g => [g.id, g]));
-        return refreshedGames.map(rg => {
-          const existing = prevMap.get(rg.id);
+        const prevMap = new Map(prevGames.map(g => [getIdKey(g), g]));
+        const nextGames = refreshedGames.map(rg => {
+          const existing = prevMap.get(getIdKey(rg));
+          const mergedParentId = hasParentId(rg)
+            ? rg.parent_bgg_id
+            : existing && hasParentId(existing)
+              ? existing.parent_bgg_id
+              : null;
+          const mergedParentName = hasParentId(rg)
+            ? rg.parent_name ?? null
+            : existing && hasParentId(existing)
+              ? existing.parent_name ?? null
+              : null;
           return {
             ...rg,
             location: existing?.location !== undefined ? existing.location : rg.location,
             barcode: existing?.barcode !== undefined ? existing.barcode : rg.barcode,
-            customTags: existing?.customTags || rg.customTags
+            customTags: existing?.customTags || rg.customTags,
+            parent_bgg_id: mergedParentId,
+            parent_name: mergedParentName,
           };
         });
+        return applyExpansionLinks(nextGames, expansionLinksRef.current);
       });
+
+      // Persister uniquement les liens d'extensions présents dans la réponse sync (sans écraser un parent déjà connu avec null)
+      const toPersist = refreshedGames
+        .filter(rg => rg.item_type === 'expansion' || hasParentId(rg))
+        .map(rg => {
+          const prevLink = expansionLinksRef.current[getIdKey(rg)];
+          if (!hasParentId(rg) && prevLink && prevLink.p !== null && prevLink.p !== undefined) {
+            return {
+              ...rg,
+              parent_bgg_id: prevLink.p,
+              parent_name: prevLink.n ?? rg.parent_name ?? null,
+            };
+          }
+          return rg;
+        });
+      if (toPersist.length > 0) {
+        persistExpansionLinks(toPersist);
+      }
     } else {
       window.location.reload();
     }
@@ -477,22 +639,23 @@ export default function CollectionManager({
     }
   };
 
-  // Mise à jour ciblée du type et du jeu parent sans toucher à location, tags ni Supabase
+  // Mise à jour ciblée du type et du jeu parent sans toucher à location, tags ni aux lignes de jeux Supabase
   const handleTypesUpdated = (updatedList = []) => {
     if (!Array.isArray(updatedList) || updatedList.length === 0) return;
-    const updateMap = new Map(updatedList.map(u => [Number(u.id), u]));
+    const updateMap = new Map(updatedList.map(u => [getIdKey(u), u]));
     setGames(prevGames =>
       prevGames.map(game => {
-        const entry = updateMap.get(Number(game.id));
+        const entry = updateMap.get(getIdKey(game));
         if (!entry) return game;
         return {
           ...game,
-          item_type: entry.newType !== undefined ? entry.newType : game.item_type,
+          item_type: entry.newType ?? entry.item_type ?? game.item_type,
           parent_bgg_id: entry.parent_bgg_id !== undefined ? entry.parent_bgg_id : game.parent_bgg_id,
           parent_name: entry.parent_name !== undefined ? entry.parent_name : game.parent_name,
         };
       })
     );
+    persistExpansionLinks(updatedList);
   };
 
   // Actions d'administration globale (synchronisées avec SQLite, localStorage et Supabase Cloud)
@@ -869,6 +1032,15 @@ export default function CollectionManager({
       updated_at: new Date().toISOString()
     });
 
+    // 2b. Sauvegarder la carte légère des liens parent/enfant des extensions si présente
+    if (Object.keys(expansionLinksRef.current).length > 0) {
+      await supabase.from('game_overrides').upsert({
+        game_id: -4,
+        location: JSON.stringify(expansionLinksRef.current),
+        updated_at: new Date().toISOString()
+      });
+    }
+
     // 3. Sauvegarder toutes les boîtes modifiées (location, barcode, customTags)
     const modifiedGames = games.filter(
       g => (g.location && String(g.location).trim() !== '') || 
@@ -993,8 +1165,11 @@ export default function CollectionManager({
     return 0;
   });
 
-  // Index rapide des jeux par BGG ID pour résoudre les parents/extensions
-  const gameById = new Map(games.map(g => [Number(g.id), g]));
+  // Index rapide des jeux par BGG ID (normalisé en chaîne) pour résoudre les parents/extensions
+  const gameById = new Map(games.map(g => [getIdKey(g), g]));
+  const activeSelectedGame = selectedGame
+    ? gameById.get(getIdKey(selectedGame)) || selectedGame
+    : null;
 
   // Nombre total de jeux rangés (les extensions sont exclues du compteur "Non placé")
   const placedCount = games.filter(g => g.location && g.location.trim() !== '').length;
@@ -1334,12 +1509,15 @@ export default function CollectionManager({
               <div className={viewMode === 'grid' ? styles.grid : styles.listLayout}>
                 {sortedGames.map((game) => {
                   const parentGameForCard =
-                    game.item_type === 'expansion' && game.parent_bgg_id
-                      ? gameById.get(Number(game.parent_bgg_id)) || null
+                    game.item_type === 'expansion' && hasParentId(game)
+                      ? gameById.get(String(game.parent_bgg_id)) || null
                       : null;
+                  const explicitLoc = game.location ? String(game.location).trim() : '';
                   const parentLocation =
-                    !game.location && parentGameForCard?.location
-                      ? parentGameForCard.location.trim()
+                    !explicitLoc &&
+                    parentGameForCard?.location &&
+                    String(parentGameForCard.location).trim()
+                      ? String(parentGameForCard.location).trim()
                       : null;
                   return (
                     <GameCard 
@@ -1371,27 +1549,33 @@ export default function CollectionManager({
       {/* Modale d'importation & Synchronisation BGG */}
       {isImportOpen && (
         <ImportModal 
+          existingGames={games}
           onClose={() => setIsImportOpen(false)} 
           onImportSuccess={handleImportOrSyncSuccess}
+          onExpansionLinksResolved={handleTypesUpdated}
         />
       )}
 
       {/* Modale de détails de jeu */}
-      {selectedGame && (
+      {activeSelectedGame && (
         <GameDetailModal 
-          key={selectedGame.id}
-          game={selectedGame} 
+          key={activeSelectedGame.id}
+          game={activeSelectedGame} 
           allCustomTags={allCustomTags}
           existingLocations={allExistingLocations}
           parentGame={
-            selectedGame.item_type === 'expansion' && selectedGame.parent_bgg_id
-              ? gameById.get(Number(selectedGame.parent_bgg_id)) || null
+            activeSelectedGame.item_type === 'expansion' && hasParentId(activeSelectedGame)
+              ? gameById.get(String(activeSelectedGame.parent_bgg_id)) || null
               : null
           }
           attachedExpansions={
-            selectedGame.item_type !== 'expansion'
+            activeSelectedGame.item_type !== 'expansion'
               ? games
-                  .filter(g => Number(g.parent_bgg_id) === Number(selectedGame.id))
+                  .filter(
+                    g =>
+                      hasParentId(g) &&
+                      String(g.parent_bgg_id) === getIdKey(activeSelectedGame)
+                  )
                   .sort((a, b) => (a.title || '').localeCompare(b.title || ''))
               : []
           }
@@ -1400,7 +1584,7 @@ export default function CollectionManager({
           onClose={() => setSelectedGame(null)}
           onUpdateGame={(gameId, fields) => {
             handleUpdateGame(gameId, fields);
-            setSelectedGame(prev => prev && prev.id === gameId ? { ...prev, ...fields } : prev);
+            setSelectedGame(prev => prev && String(prev.id) === String(gameId) ? { ...prev, ...fields } : prev);
           }}
         />
       )}

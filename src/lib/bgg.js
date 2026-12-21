@@ -1,3 +1,6 @@
+import { XMLParser } from 'fast-xml-parser';
+import { getSetting } from './db.js';
+
 /**
  * Service pour interagir avec l'API officielle de BoardGameGeek (XML API2).
  * Permet de récupérer les détails (descriptions, images, catégories, mécaniques)
@@ -8,8 +11,8 @@
  * Décode les entités HTML standard et numériques courantes dans l'XML.
  */
 function decodeEntities(str) {
-  if (!str) return '';
-  return str
+  if (str === null || str === undefined) return '';
+  return String(str)
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
     .replace(/&lt;/g, '<')
@@ -22,109 +25,138 @@ function decodeEntities(str) {
     .replace(/&#(\d+);/g, (match, dec) => String.fromCharCode(dec));
 }
 
+function toArray(val) {
+  if (Array.isArray(val)) return val;
+  return val !== undefined && val !== null ? [val] : [];
+}
+
+function getTextValue(node) {
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (node && typeof node === 'object' && node['#text'] !== undefined) {
+    return String(node['#text']);
+  }
+  return '';
+}
+
 /**
  * Parse la réponse XML brute de BGG XML API2.
  * @param {string} xmlText 
  * @returns {Array} Liste des jeux parsés
  */
 export function parseBggXml(xmlText) {
+  if (!xmlText || typeof xmlText !== 'string') return [];
+
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: '@_',
+    textNodeName: '#text',
+    parseAttributeValue: false,
+    parseTagValue: false,
+    processEntities: true,
+  });
+
+  const parsed = parser.parse(xmlText);
+  const rawItems = toArray(parsed?.items?.item);
   const items = [];
-  const itemRegex = /<item[^>]*?>([\s\S]*?)<\/item>/g;
-  let match;
-  
-  while ((match = itemRegex.exec(xmlText)) !== null) {
-    const itemContent = match[0];
-    const innerContent = match[1];
-    
+
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'object') continue;
+
     // Extraction de l'ID BGG et du vrai type (boardgame vs boardgameexpansion)
-    const idMatch = itemContent.match(/<item[^>]*?\bid="(\d+)"/);
-    if (!idMatch) continue;
-    const id = parseInt(idMatch[1], 10);
+    const id = parseInt(item['@_id'], 10);
+    if (isNaN(id)) continue;
 
-    const typeMatch = itemContent.match(/<item[^>]*?\btype="([^"]*)"/);
-    const bgg_type = typeMatch ? typeMatch[1] : 'boardgame';
+    const bgg_type = item['@_type'] || 'boardgame';
     const item_type = bgg_type === 'boardgameexpansion' ? 'expansion' : 'standalone';
-    
-    // Extraction du titre principal
-    let title = '';
-    const nameMatches = innerContent.match(/<name[^>]*?type="primary"[^>]*?value="([^"]*)"/) 
-      || innerContent.match(/<name[^>]*?value="([^"]*)"[^>]*?type="primary"/);
-    if (nameMatches) {
-      title = nameMatches[1];
-    } else {
-      const anyNameMatch = innerContent.match(/<name[^>]*?value="([^"]*)"/);
-      title = anyNameMatch ? anyNameMatch[1] : 'Unknown Game';
-    }
-    title = decodeEntities(title);
-    
-    // URL de l'image (haute résolution) et de la miniature
-    const imageMatch = innerContent.match(/<image>(.*?)<\/image>/);
-    const image_url = imageMatch ? imageMatch[1] : '';
-    
-    const thumbnailMatch = innerContent.match(/<thumbnail>(.*?)<\/thumbnail>/);
-    const thumbnail_url = thumbnailMatch ? thumbnailMatch[1] : '';
-    
-    // Description
-    const descMatch = innerContent.match(/<description>([\s\S]*?)<\/description>/);
-    let description = descMatch ? descMatch[1] : '';
-    description = decodeEntities(description);
-    
-    // Année de publication
-    const yearMatch = innerContent.match(/<yearpublished[^>]*?value="(-?\d+)"/);
-    const year_published = yearMatch ? parseInt(yearMatch[1], 10) : null;
-    
-    // Joueurs min/max
-    const minPlayersMatch = innerContent.match(/<minplayers[^>]*?value="(\d+)"/);
-    const min_players = minPlayersMatch ? parseInt(minPlayersMatch[1], 10) : null;
-    
-    const maxPlayersMatch = innerContent.match(/<maxplayers[^>]*?value="(\d+)"/);
-    const max_players = maxPlayersMatch ? parseInt(maxPlayersMatch[1], 10) : null;
-    
-    // Durée de jeu
-    const playingTimeMatch = innerContent.match(/<playingtime[^>]*?value="(\d+)"/);
-    const playing_time = playingTimeMatch ? parseInt(playingTimeMatch[1], 10) : null;
-    
-    // Extraction des mécaniques (boardgamemechanic)
-    const mechanics = [];
-    const mechRegex = /<link[^>]*?type="boardgamemechanic"[^>]*?value="([^"]*)"/g;
-    let mechMatch;
-    while ((mechMatch = mechRegex.exec(innerContent)) !== null) {
-      mechanics.push(decodeEntities(mechMatch[1]));
-    }
-    
-    // Extraction des catégories (utilisées comme thématiques)
-    const themes = [];
-    const catRegex = /<link[^>]*?type="boardgamecategory"[^>]*?value="([^"]*)"/g;
-    let catMatch;
-    while ((catMatch = catRegex.exec(innerContent)) !== null) {
-      themes.push(decodeEntities(catMatch[1]));
-    }
 
-    // Extraction du jeu de base parent pour les extensions (inbound="true")
-    let parent_bgg_id = null;
-    let parent_name = null;
-    if (bgg_type === 'boardgameexpansion') {
-      const linkRegex = /<link\b[^>]*>/g;
-      let linkMatch;
-      while ((linkMatch = linkRegex.exec(innerContent)) !== null) {
-        const tag = linkMatch[0];
-        if (/\btype="boardgameexpansion"/.test(tag) && /\binbound="true"/.test(tag)) {
-          const parentIdMatch = tag.match(/\bid="(\d+)"/);
-          const parentValMatch = tag.match(/\bvalue="([^"]*)"/);
-          if (parentIdMatch) {
-            parent_bgg_id = parseInt(parentIdMatch[1], 10);
-            parent_name = parentValMatch ? decodeEntities(parentValMatch[1]) : null;
-            break;
+    // Extraction du titre principal
+    const nameNodes = toArray(item.name);
+    const primaryName =
+      nameNodes.find((n) => n && typeof n === 'object' && n['@_type'] === 'primary') ||
+      nameNodes[0];
+    const rawTitle =
+      typeof primaryName === 'object' && primaryName !== null
+        ? primaryName['@_value'] ?? primaryName['#text'] ?? ''
+        : primaryName || '';
+    const title = decodeEntities(rawTitle) || 'Unknown Game';
+
+    // URL de l'image (haute résolution) et de la miniature
+    const image_url = getTextValue(item.image).trim();
+    const thumbnail_url = getTextValue(item.thumbnail).trim();
+
+    // Description
+    const description = decodeEntities(getTextValue(item.description));
+
+    // Année de publication
+    const yearRaw = item.yearpublished?.['@_value'] ?? item.yearpublished;
+    const yearParsed = yearRaw !== undefined && yearRaw !== null ? parseInt(yearRaw, 10) : NaN;
+    const year_published = isNaN(yearParsed) ? null : yearParsed;
+
+    // Joueurs min/max
+    const minRaw = item.minplayers?.['@_value'] ?? item.minplayers;
+    const minParsed = minRaw !== undefined && minRaw !== null ? parseInt(minRaw, 10) : NaN;
+    const min_players = isNaN(minParsed) ? null : minParsed;
+
+    const maxRaw = item.maxplayers?.['@_value'] ?? item.maxplayers;
+    const maxParsed = maxRaw !== undefined && maxRaw !== null ? parseInt(maxRaw, 10) : NaN;
+    const max_players = isNaN(maxParsed) ? null : maxParsed;
+
+    // Durée de jeu
+    const playRaw = item.playingtime?.['@_value'] ?? item.playingtime;
+    const playParsed = playRaw !== undefined && playRaw !== null ? parseInt(playRaw, 10) : NaN;
+    const playing_time = isNaN(playParsed) ? null : playParsed;
+
+    // Liens (mécaniques, catégories, parents d'extensions)
+    const linkNodes = toArray(item.link);
+    const mechanics = [];
+    const themes = [];
+    const expansionParents = [];
+    const integrationParents = [];
+    const seenExpParentIds = new Set();
+    const seenIntParentIds = new Set();
+
+    for (const link of linkNodes) {
+      if (!link || typeof link !== 'object') continue;
+      const linkType = link['@_type'];
+      const linkValue = decodeEntities(String(link['@_value'] || ''));
+
+      if (linkType === 'boardgamemechanic' && linkValue) {
+        mechanics.push(linkValue);
+      } else if (linkType === 'boardgamecategory' && linkValue) {
+        themes.push(linkValue);
+      } else if (
+        bgg_type === 'boardgameexpansion' &&
+        String(link['@_inbound']).toLowerCase() === 'true'
+      ) {
+        const candidateId = parseInt(link['@_id'], 10);
+        if (!isNaN(candidateId) && candidateId > 0) {
+          if (linkType === 'boardgameexpansion' && !seenExpParentIds.has(candidateId)) {
+            seenExpParentIds.add(candidateId);
+            expansionParents.push({ id: candidateId, name: linkValue });
+          } else if (linkType === 'boardgameintegration' && !seenIntParentIds.has(candidateId)) {
+            seenIntParentIds.add(candidateId);
+            integrationParents.push({ id: candidateId, name: linkValue });
           }
         }
       }
     }
+
+    const parent_candidates =
+      bgg_type === 'boardgameexpansion'
+        ? expansionParents.length > 0
+          ? expansionParents
+          : integrationParents
+        : [];
+    const parent_bgg_id = parent_candidates[0]?.id ?? null;
+    const parent_name = parent_candidates[0]?.name || null;
 
     items.push({
       id,
       title,
       bgg_type,
       item_type,
+      parent_candidates,
       parent_bgg_id,
       parent_name,
       image_url,
@@ -135,15 +167,12 @@ export function parseBggXml(xmlText) {
       max_players,
       playing_time,
       mechanics,
-      themes
+      themes,
     });
   }
-  
+
   return items;
 }
-
-import { XMLParser } from 'fast-xml-parser';
-import { getSetting } from './db.js';
 
 /**
  * Récupère les détails de plusieurs jeux de société depuis l'API BGG par leurs IDs.

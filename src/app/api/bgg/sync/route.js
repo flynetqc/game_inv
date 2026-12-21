@@ -40,7 +40,11 @@ export async function POST(request) {
 
     // Récupérer les jeux déjà en base pour compter les nouveaux vs mis à jour et repérer les extensions sans parent
     const existingGames = getGames() || [];
-    const existingMap = new Map(existingGames.map(g => [g.id, g]));
+    const existingMap = new Map(existingGames.map(g => [String(g.id), g]));
+    const collectionIdSet = new Set([
+      ...existingGames.map(g => String(g.id)),
+      ...bggGames.map(g => String(g.id)),
+    ]);
 
     let newCount = 0;
     let updatedCount = 0;
@@ -51,7 +55,7 @@ export async function POST(request) {
     const expansionsNeedingParent = [];
 
     for (const game of bggGames) {
-      const existing = existingMap.get(game.id);
+      const existing = existingMap.get(String(game.id));
       if (existing) {
         updatedCount++;
       } else {
@@ -76,28 +80,44 @@ export async function POST(request) {
       }
     }
 
-    // Enrichir parent_bgg_id / parent_name via /thing?id=... (lots de 20, plafonné à 6 lots pour rester sous 60s)
+    // Enrichir parent_bgg_id / parent_name via /thing?id=... (lots de 20, plafonné à 4 lots pour rester sous 60s sur Vercel)
     let parentLinkedCount = 0;
     const batchSize = 20;
-    const maxBatches = 6;
+    const maxBatches = 4;
     const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     const toEnrich = expansionsNeedingParent.slice(0, batchSize * maxBatches);
+    const enrichedSet = new Set();
 
     for (let i = 0; i < toEnrich.length; i += batchSize) {
-      if (i > 0) await delay(1000);
+      if (i > 0) await delay(900);
       const batchIds = toEnrich.slice(i, i + batchSize);
       try {
         const details = await fetchBggDetails(batchIds, token);
         for (const d of details) {
-          if (d.item_type === 'expansion' && d.parent_bgg_id) {
-            updateGameTypeAndParent(d.id, d.item_type, d.parent_bgg_id, d.parent_name);
-            parentLinkedCount++;
+          if (d.item_type === 'expansion') {
+            let chosenParentId = d.parent_bgg_id ?? null;
+            let chosenParentName = d.parent_name ?? null;
+            if (Array.isArray(d.parent_candidates) && d.parent_candidates.length > 0) {
+              const matched =
+                d.parent_candidates.find(c => collectionIdSet.has(String(c.id))) ||
+                d.parent_candidates[0];
+              chosenParentId = matched?.id ?? null;
+              chosenParentName = matched?.name ?? null;
+            }
+            if (chosenParentId) {
+              updateGameTypeAndParent(d.id, d.item_type, chosenParentId, chosenParentName);
+              enrichedSet.add(String(d.id));
+              parentLinkedCount++;
+            }
           }
         }
       } catch (err) {
         console.warn(`Enrichissement parent_bgg_id ignoré pour le lot [${batchIds.join(', ')}]:`, err.message);
       }
     }
+
+    // Extensions qui n'ont toujours pas de parent_bgg_id après cet appel (le frontend peut chaîner la suite)
+    const pendingExpansionIds = expansionsNeedingParent.filter(id => !enrichedSet.has(String(id)));
 
     // Récupérer la collection fraîche
     const refreshedGames = getGames();
@@ -113,6 +133,7 @@ export async function POST(request) {
       expansionCount,
       standaloneCount,
       parentLinkedCount,
+      pendingExpansionIds,
       games: refreshedGames
     });
 

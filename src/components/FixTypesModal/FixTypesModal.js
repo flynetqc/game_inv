@@ -13,6 +13,7 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
   const [error, setError] = useState(null);
 
   const [currentBatch, setCurrentBatch] = useState(0);
+  const [activeTargetCount, setActiveTargetCount] = useState(games.length);
   const [totalBatches, setTotalBatches] = useState(Math.ceil(games.length / BATCH_SIZE));
   const [processedCount, setProcessedCount] = useState(0);
   const [toExpansionCount, setToExpansionCount] = useState(0);
@@ -25,15 +26,22 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
 
   const cancelRef = useRef(false);
 
-  const totalGames = games.length;
+  const totalGames = activeTargetCount;
   const percent =
     totalGames > 0 ? Math.min(100, Math.round((processedCount / totalGames) * 100)) : 0;
 
   const currentBaseCount = games.filter((g) => g.item_type !== 'expansion').length;
   const currentExpCount = games.filter((g) => g.item_type === 'expansion').length;
+  const unlinkedExpansions = games.filter(
+    (g) =>
+      g.item_type === 'expansion' &&
+      (g.parent_bgg_id === null ||
+        g.parent_bgg_id === undefined ||
+        String(g.parent_bgg_id).trim() === '')
+  );
 
-  const handleStart = async () => {
-    if (games.length === 0) return;
+  const runBatches = async (targetGames) => {
+    if (!Array.isArray(targetGames) || targetGames.length === 0) return;
 
     cancelRef.current = false;
     setRunning(true);
@@ -41,6 +49,7 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
     setStopped(false);
     setError(null);
     setCurrentBatch(0);
+    setActiveTargetCount(targetGames.length);
     setProcessedCount(0);
     setToExpansionCount(0);
     setToStandaloneCount(0);
@@ -51,8 +60,8 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
     setReclassified([]);
 
     const batches = [];
-    for (let i = 0; i < games.length; i += BATCH_SIZE) {
-      batches.push(games.slice(i, i + BATCH_SIZE));
+    for (let i = 0; i < targetGames.length; i += BATCH_SIZE) {
+      batches.push(targetGames.slice(i, i + BATCH_SIZE));
     }
     setTotalBatches(batches.length);
 
@@ -93,7 +102,6 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
         } else {
           setToExpansionCount((prev) => prev + (data.toExpansionCount || 0));
           setToStandaloneCount((prev) => prev + (data.toStandaloneCount || 0));
-          setParentLinkedCount((prev) => prev + (data.parentLinkedCount || 0));
           setUnchangedCount((prev) => prev + (data.unchangedCount || 0));
           setNotFoundCount((prev) => prev + (data.notFoundCount || 0));
 
@@ -101,11 +109,26 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
             setReclassified((prev) => [...data.updated, ...prev]);
           }
           const allChanges =
-            Array.isArray(data.parentUpdates) && data.parentUpdates.length > 0
-              ? data.parentUpdates
-              : Array.isArray(data.updated)
-                ? data.updated
-                : [];
+            Array.isArray(data.resolved) && data.resolved.length > 0
+              ? data.resolved
+              : Array.isArray(data.parentUpdates) && data.parentUpdates.length > 0
+                ? data.parentUpdates
+                : Array.isArray(data.updated)
+                  ? data.updated
+                  : [];
+
+          const resolvedParentCount = allChanges.filter(
+            (item) =>
+              item.parent_bgg_id !== null &&
+              item.parent_bgg_id !== undefined &&
+              String(item.parent_bgg_id).trim() !== ''
+          ).length;
+          if (resolvedParentCount > 0 || (data.parentLinkedCount || 0) > 0) {
+            setParentLinkedCount((prev) =>
+              prev + Math.max(data.parentLinkedCount || 0, resolvedParentCount)
+            );
+          }
+
           if (allChanges.length > 0 && onTypesUpdated) {
             onTypesUpdated(allChanges);
           }
@@ -115,7 +138,7 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
         setError(err.message || `Erreur réseau sur le lot ${i + 1}.`);
       }
 
-      setProcessedCount((prev) => Math.min(totalGames, prev + batch.length));
+      setProcessedCount((prev) => Math.min(targetGames.length, prev + batch.length));
 
       if (i < batches.length - 1 && !cancelRef.current) {
         await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
@@ -130,6 +153,9 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
     setStopped(stoppedByUser);
     setFinished(!fatalError);
   };
+
+  const handleStart = () => runBatches(games);
+  const handleLinkUnlinkedOnly = () => runBatches(unlinkedExpansions);
 
   const handleStop = () => {
     cancelRef.current = true;
@@ -168,7 +194,7 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
           <div className={styles.statsRow}>
             <div className={styles.statBox}>
               <span className={styles.statLabel}>Total</span>
-              <strong className={styles.statValue}>{totalGames}</strong>
+              <strong className={styles.statValue}>{games.length}</strong>
             </div>
             <div className={styles.statBox}>
               <span className={styles.statLabel}>Jeux de base</span>
@@ -236,7 +262,9 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
               ✅ {stopped ? 'Analyse interrompue.' : 'Resynchronisation terminée !'}{' '}
               <strong>{toExpansionCount}</strong> jeu{toExpansionCount > 1 ? 'x' : ''} reclassé
               {toExpansionCount > 1 ? 's' : ''} en Extension,{' '}
-              <strong>{toStandaloneCount}</strong> en Jeu de base ({unchangedCount} inchangés).
+              <strong>{toStandaloneCount}</strong> en Jeu de base,{' '}
+              <strong>{parentLinkedCount}</strong> lien{parentLinkedCount > 1 ? 's' : ''} parent
+              résolu{parentLinkedCount > 1 ? 's' : ''} ({unchangedCount} inchangés).
             </div>
           )}
 
@@ -278,15 +306,24 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
               <button type="button" className={styles.cancelBtn} onClick={onClose}>
                 Fermer
               </button>
+              {unlinkedExpansions.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.linkBtn}
+                  onClick={handleLinkUnlinkedOnly}
+                >
+                  🔗 Lier les extensions sans parent ({unlinkedExpansions.length})
+                </button>
+              )}
               <button
                 type="button"
                 className={styles.startBtn}
                 onClick={handleStart}
-                disabled={totalGames === 0}
+                disabled={games.length === 0}
               >
                 {processedCount > 0
-                  ? '🔄 Relancer la resynchronisation'
-                  : '🚀 Lancer la resynchronisation'}
+                  ? '🔄 Relancer tout'
+                  : '🚀 Resynchroniser tous les types'}
               </button>
             </>
           )}

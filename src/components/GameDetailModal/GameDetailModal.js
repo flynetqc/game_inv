@@ -193,6 +193,9 @@ export default function GameDetailModal({
       ));
   };
 
+  const trimmedParentLoc = parentGame?.location ? String(parentGame.location).trim() : '';
+  const trimmedGameLoc = game.location ? String(game.location).trim() : '';
+
   let playersStr = '';
   if (game.min_players && game.max_players) {
     playersStr = game.min_players === game.max_players 
@@ -251,9 +254,9 @@ export default function GameDetailModal({
                 </div>
               )}
 
-              {game.item_type === 'expansion' && !location.trim() && parentGame?.location && (
+              {game.item_type === 'expansion' && !location.trim() && (trimmedParentLoc || parentGame || game.parent_name) && (
                 <div className={styles.inheritedStatusBadge}>
-                  📦 Dans la boîte ({parentGame.location})
+                  📦 Dans la boîte ({trimmedParentLoc || parentGame?.title || game.parent_name})
                 </div>
               )}
 
@@ -312,7 +315,7 @@ export default function GameDetailModal({
               </div>
 
               {game.item_type === 'expansion' &&
-                ((game.location && game.location.trim()) || location.trim()) && (
+                (trimmedGameLoc || location.trim()) && (
                   <button
                     type="button"
                     onClick={handleReturnToParentBox}
@@ -496,7 +499,7 @@ export default function GameDetailModal({
                 </h3>
                 <div className={styles.attachedList}>
                   {attachedExpansions.map((exp) => {
-                    const explicitLoc = exp.location && exp.location.trim();
+                    const explicitLoc = exp.location ? String(exp.location).trim() : '';
                     return (
                       <button
                         type="button"
@@ -529,8 +532,8 @@ export default function GameDetailModal({
                         >
                           {explicitLoc
                             ? `📍 ${explicitLoc}`
-                            : game.location && game.location.trim()
-                              ? `📦 Dans la boîte (${game.location.trim()})`
+                            : trimmedGameLoc
+                              ? `📦 Dans la boîte (${trimmedGameLoc})`
                               : '📦 Dans la boîte'}
                         </span>
                       </button>

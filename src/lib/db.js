@@ -205,7 +205,13 @@ export function setSetting(key, value) {
 export function getGames(filters = {}) {
   try {
     const database = getDb();
-    if (!database) return fallbackGames;
+    if (!database) {
+      return fallbackGames.map(game => ({
+        ...game,
+        parent_bgg_id: game.parent_bgg_id ?? null,
+        parent_name: game.parent_name ?? null,
+      }));
+    }
 
     const { mechanic, theme, search, players, locationStatus } = filters;
     
@@ -257,11 +263,19 @@ export function getGames(filters = {}) {
     const stmt = database.prepare(query);
     const games = stmt.all(...params);
     
-    if (!games || games.length === 0) return fallbackGames;
+    if (!games || games.length === 0) {
+      return fallbackGames.map(game => ({
+        ...game,
+        parent_bgg_id: game.parent_bgg_id ?? null,
+        parent_name: game.parent_name ?? null,
+      }));
+    }
 
     return games.map(game => {
       return {
         ...game,
+        parent_bgg_id: game.parent_bgg_id ?? null,
+        parent_name: game.parent_name ?? null,
         mechanics: getGameMechanics(game.id),
         themes: getGameThemes(game.id),
         customTags: getGameCustomTags(game.id)
@@ -269,7 +283,11 @@ export function getGames(filters = {}) {
     });
   } catch (err) {
     console.warn("getGames returning fallbackGames due to:", err);
-    return fallbackGames;
+    return fallbackGames.map(game => ({
+      ...game,
+      parent_bgg_id: game.parent_bgg_id ?? null,
+      parent_name: game.parent_name ?? null,
+    }));
   }
 }
 
@@ -277,25 +295,29 @@ export function getGames(filters = {}) {
  * Récupère un jeu par son ID avec ses relations
  */
 export function getGameById(id) {
+  const normalizeFallback = (g) =>
+    g ? { ...g, parent_bgg_id: g.parent_bgg_id ?? null, parent_name: g.parent_name ?? null } : null;
   try {
     const database = getDb();
     if (!database) {
-      return fallbackGames.find(g => g.id === id) || null;
+      return normalizeFallback(fallbackGames.find(g => String(g.id) === String(id)));
     }
     const stmt = database.prepare(`SELECT * FROM games WHERE id = ?`);
     const game = stmt.get(id);
     if (!game) {
-      return fallbackGames.find(g => g.id === id) || null;
+      return normalizeFallback(fallbackGames.find(g => String(g.id) === String(id)));
     }
     
     return {
       ...game,
+      parent_bgg_id: game.parent_bgg_id ?? null,
+      parent_name: game.parent_name ?? null,
       mechanics: getGameMechanics(id),
       themes: getGameThemes(id),
       customTags: getGameCustomTags(id)
     };
   } catch (e) {
-    return fallbackGames.find(g => g.id === id) || null;
+    return normalizeFallback(fallbackGames.find(g => String(g.id) === String(id)));
   }
 }
 
