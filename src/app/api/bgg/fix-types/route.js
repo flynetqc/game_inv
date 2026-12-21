@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fetchBggDetails } from '@/lib/bgg';
-import { getGames, getGameById, getSetting, updateGameItemType } from '@/lib/db';
+import { getGames, getGameById, getSetting, updateGameTypeAndParent } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -34,6 +34,8 @@ export async function GET() {
         id: g.id,
         title: g.title,
         item_type: g.item_type || 'standalone',
+        parent_bgg_id: g.parent_bgg_id ?? null,
+        parent_name: g.parent_name ?? null,
       })),
     });
   } catch (error) {
@@ -48,8 +50,8 @@ export async function GET() {
 /**
  * POST /api/bgg/fix-types
  * Analyse un lot de 20 IDs BGG via /xmlapi2/thing et met à jour UNIQUEMENT
- * la colonne games.item_type (standalone / expansion) sans jamais toucher
- * à location, barcode, custom_tags ni Supabase game_overrides.
+ * item_type, parent_bgg_id et parent_name sans jamais toucher à
+ * location, barcode, custom_tags ni Supabase game_overrides.
  */
 export async function POST(request) {
   try {
@@ -89,8 +91,10 @@ export async function POST(request) {
         success: true,
         processed: 0,
         updated: [],
+        parentUpdates: [],
         toExpansionCount: 0,
         toStandaloneCount: 0,
+        parentLinkedCount: 0,
         unchangedCount: 0,
         notFoundCount: 0,
       });
@@ -98,30 +102,53 @@ export async function POST(request) {
 
     const details = await fetchBggDetails(batchIds, token);
     const updated = [];
+    const parentUpdates = [];
     let toExpansionCount = 0;
     let toStandaloneCount = 0;
+    let parentLinkedCount = 0;
     let unchangedCount = 0;
 
     for (const detail of details) {
       const newType = detail.item_type === 'expansion' ? 'expansion' : 'standalone';
+      const newParentId = newType === 'expansion' ? (detail.parent_bgg_id ?? null) : null;
+      const newParentName = newType === 'expansion' ? (detail.parent_name ?? null) : null;
+
       const dbGame = getGameById(detail.id);
       const oldType =
         dbGame?.item_type ||
         (currentTypes[String(detail.id)] === 'expansion' ? 'expansion' : 'standalone');
+      const oldParentId = dbGame?.parent_bgg_id ?? null;
+      const oldParentName = dbGame?.parent_name ?? null;
 
-      if (oldType !== newType) {
-        updateGameItemType(detail.id, newType);
-        updated.push({
+      const typeChanged = oldType !== newType;
+      const parentChanged = oldParentId !== newParentId || oldParentName !== newParentName;
+
+      if (typeChanged || parentChanged) {
+        updateGameTypeAndParent(detail.id, newType, newParentId, newParentName);
+
+        const changeEntry = {
           id: detail.id,
           title: dbGame?.title || detail.title,
           oldType,
           newType,
-        });
-        if (newType === 'expansion') {
-          toExpansionCount++;
-        } else {
-          toStandaloneCount++;
+          parent_bgg_id: newParentId,
+          parent_name: newParentName,
+          typeChanged,
+          parentChanged,
+        };
+
+        if (typeChanged) {
+          updated.push(changeEntry);
+          if (newType === 'expansion') {
+            toExpansionCount++;
+          } else {
+            toStandaloneCount++;
+          }
         }
+        if (parentChanged && newParentId !== null) {
+          parentLinkedCount++;
+        }
+        parentUpdates.push(changeEntry);
       } else {
         unchangedCount++;
       }
@@ -133,8 +160,10 @@ export async function POST(request) {
       success: true,
       processed: batchIds.length,
       updated,
+      parentUpdates,
       toExpansionCount,
       toStandaloneCount,
+      parentLinkedCount,
       unchangedCount,
       notFoundCount,
     });

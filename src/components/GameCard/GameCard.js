@@ -2,7 +2,14 @@
 
 import styles from './GameCard.module.css';
 
-export default function GameCard({ game, viewMode = 'grid', onClick, onEditLocation }) {
+export default function GameCard({
+  game,
+  viewMode = 'grid',
+  parentLocation = null,
+  parentTitle = null,
+  onClick,
+  onEditLocation,
+}) {
   // Déterminer la chaîne de caractères pour le nombre de joueurs
   let playersStr = '';
   if (game.min_players && game.max_players) {
@@ -78,6 +85,19 @@ export default function GameCard({ game, viewMode = 'grid', onClick, onEditLocat
                 <span className={styles.listLocationIcon}>📍</span>
                 <span className={styles.listLocationText}>{game.location}</span>
                 <span className={styles.listEditIcon}>✏️</span>
+              </div>
+            ) : game.item_type === 'expansion' && parentLocation ? (
+              <div
+                className={`${styles.listLocationBadge} ${styles.listInheritedLocation}`}
+                onClick={handleLocationClick}
+                title={
+                  parentTitle
+                    ? `Dans la boîte de ${parentTitle} (${parentLocation}) — cliquer pour assigner une tablette dédiée`
+                    : `Dans la boîte (${parentLocation}) — cliquer pour assigner une tablette dédiée`
+                }
+              >
+                <span className={styles.listLocationIcon}>📦</span>
+                <span className={styles.listLocationText}>Dans la boîte ({parentLocation})</span>
               </div>
             ) : (
               <button 
@@ -171,6 +191,19 @@ export default function GameCard({ game, viewMode = 'grid', onClick, onEditLocat
               <span className={styles.locationIcon}>📍</span>
               <span className={styles.locationText}>{game.location}</span>
               <span className={styles.editIcon}>✏️</span>
+            </div>
+          ) : game.item_type === 'expansion' && parentLocation ? (
+            <div
+              className={`${styles.locationBadge} ${styles.inheritedLocation}`}
+              onClick={handleLocationClick}
+              title={
+                parentTitle
+                  ? `Dans la boîte de ${parentTitle} (${parentLocation}) — cliquer pour assigner une tablette dédiée`
+                  : `Dans la boîte (${parentLocation}) — cliquer pour assigner une tablette dédiée`
+              }
+            >
+              <span className={styles.locationIcon}>📦</span>
+              <span className={styles.inheritedLocationText}>Dans la boîte ({parentLocation})</span>
             </div>
           ) : (
             <button 

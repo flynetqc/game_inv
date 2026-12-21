@@ -477,16 +477,21 @@ export default function CollectionManager({
     }
   };
 
-  // Mise à jour ciblée du type (standalone / expansion) sans toucher à location, tags ni Supabase
+  // Mise à jour ciblée du type et du jeu parent sans toucher à location, tags ni Supabase
   const handleTypesUpdated = (updatedList = []) => {
     if (!Array.isArray(updatedList) || updatedList.length === 0) return;
-    const typeMap = new Map(updatedList.map(u => [Number(u.id), u.newType]));
+    const updateMap = new Map(updatedList.map(u => [Number(u.id), u]));
     setGames(prevGames =>
-      prevGames.map(game =>
-        typeMap.has(Number(game.id))
-          ? { ...game, item_type: typeMap.get(Number(game.id)) }
-          : game
-      )
+      prevGames.map(game => {
+        const entry = updateMap.get(Number(game.id));
+        if (!entry) return game;
+        return {
+          ...game,
+          item_type: entry.newType !== undefined ? entry.newType : game.item_type,
+          parent_bgg_id: entry.parent_bgg_id !== undefined ? entry.parent_bgg_id : game.parent_bgg_id,
+          parent_name: entry.parent_name !== undefined ? entry.parent_name : game.parent_name,
+        };
+      })
     );
   };
 
@@ -939,6 +944,8 @@ export default function CollectionManager({
 
     // Filtre par emplacement physique
     if (selectedLocation === '__unplaced__') {
+      // Exclure les extensions du filtre "Non placé" (elles sont dans la boîte de leur jeu de base)
+      if (game.item_type === 'expansion') return false;
       if (game.location && game.location.trim() !== '') return false;
     } else if (selectedLocation) {
       const gameLoc = game.location ? game.location.trim() : '';
@@ -986,9 +993,14 @@ export default function CollectionManager({
     return 0;
   });
 
-  // Nombre total de jeux rangés
+  // Index rapide des jeux par BGG ID pour résoudre les parents/extensions
+  const gameById = new Map(games.map(g => [Number(g.id), g]));
+
+  // Nombre total de jeux rangés (les extensions sont exclues du compteur "Non placé")
   const placedCount = games.filter(g => g.location && g.location.trim() !== '').length;
-  const unplacedCount = games.length - placedCount;
+  const unplacedCount = games.filter(
+    g => g.item_type !== 'expansion' && (!g.location || g.location.trim() === '')
+  ).length;
   const locationCounts = games.reduce((acc, g) => {
     const loc = g.location ? g.location.trim() : '';
     if (loc) {
@@ -1320,15 +1332,27 @@ export default function CollectionManager({
               />
             ) : sortedGames.length > 0 ? (
               <div className={viewMode === 'grid' ? styles.grid : styles.listLayout}>
-                {sortedGames.map((game) => (
-                  <GameCard 
-                    key={game.id} 
-                    game={game} 
-                    viewMode={viewMode}
-                    onClick={setSelectedGame}
-                    onEditLocation={handleStartQuickEdit}
-                  />
-                ))}
+                {sortedGames.map((game) => {
+                  const parentGameForCard =
+                    game.item_type === 'expansion' && game.parent_bgg_id
+                      ? gameById.get(Number(game.parent_bgg_id)) || null
+                      : null;
+                  const parentLocation =
+                    !game.location && parentGameForCard?.location
+                      ? parentGameForCard.location.trim()
+                      : null;
+                  return (
+                    <GameCard 
+                      key={game.id} 
+                      game={game} 
+                      viewMode={viewMode}
+                      parentLocation={parentLocation}
+                      parentTitle={parentGameForCard?.title || game.parent_name || null}
+                      onClick={setSelectedGame}
+                      onEditLocation={handleStartQuickEdit}
+                    />
+                  );
+                })}
               </div>
             ) : (
               <div className={styles.emptyState}>
@@ -1355,14 +1379,28 @@ export default function CollectionManager({
       {/* Modale de détails de jeu */}
       {selectedGame && (
         <GameDetailModal 
+          key={selectedGame.id}
           game={selectedGame} 
           allCustomTags={allCustomTags}
           existingLocations={allExistingLocations}
+          parentGame={
+            selectedGame.item_type === 'expansion' && selectedGame.parent_bgg_id
+              ? gameById.get(Number(selectedGame.parent_bgg_id)) || null
+              : null
+          }
+          attachedExpansions={
+            selectedGame.item_type !== 'expansion'
+              ? games
+                  .filter(g => Number(g.parent_bgg_id) === Number(selectedGame.id))
+                  .sort((a, b) => (a.title || '').localeCompare(b.title || ''))
+              : []
+          }
+          onSelectGame={setSelectedGame}
           onLocationCreated={handleAdminLocationCreated}
           onClose={() => setSelectedGame(null)}
           onUpdateGame={(gameId, fields) => {
             handleUpdateGame(gameId, fields);
-            setSelectedGame(prev => prev ? { ...prev, ...fields } : null);
+            setSelectedGame(prev => prev && prev.id === gameId ? { ...prev, ...fields } : prev);
           }}
         />
       )}

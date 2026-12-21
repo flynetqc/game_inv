@@ -222,6 +222,26 @@
   white-space: nowrap;
 }
 
+.inheritedLocation,
+.listInheritedLocation {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}
+
+.inheritedLocation:hover,
+.listInheritedLocation:hover {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+}
+
+.inheritedLocationText {
+  max-width: 165px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .editIcon {
   font-size: 0.75rem;
   opacity: 0.6;

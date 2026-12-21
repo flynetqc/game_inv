@@ -80,6 +80,8 @@ function getDbInstance() {
           rating REAL,
           num_plays INTEGER DEFAULT 0,
           item_type TEXT,
+          parent_bgg_id INTEGER,
+          parent_name TEXT,
           last_imported_at TEXT,
           barcode TEXT
         );
@@ -136,6 +138,14 @@ function getDbInstance() {
 
     try {
       database.exec('ALTER TABLE games ADD COLUMN barcode TEXT;');
+    } catch (e) {}
+
+    try {
+      database.exec('ALTER TABLE games ADD COLUMN parent_bgg_id INTEGER;');
+    } catch (e) {}
+
+    try {
+      database.exec('ALTER TABLE games ADD COLUMN parent_name TEXT;');
     } catch (e) {}
 
     global._sqliteDb = database;
@@ -366,6 +376,32 @@ export function updateGameItemType(id, itemType) {
 }
 
 /**
+ * Met à jour uniquement le type et le jeu de base parent d'un jeu
+ * sans toucher à location, barcode ni custom_tags
+ */
+export function updateGameTypeAndParent(id, itemType, parentBggId = null, parentName = null) {
+  try {
+    const database = getDb();
+    if (!database) return null;
+    const cleanType = itemType === 'expansion' ? 'expansion' : 'standalone';
+    const cleanParentId =
+      cleanType === 'expansion' && parentBggId !== null && parentBggId !== undefined
+        ? parseInt(parentBggId, 10) || null
+        : null;
+    const cleanParentName =
+      cleanType === 'expansion' && typeof parentName === 'string' && parentName.trim()
+        ? parentName.trim()
+        : null;
+    const stmt = database.prepare(
+      `UPDATE games SET item_type = ?, parent_bgg_id = ?, parent_name = ? WHERE id = ?`
+    );
+    return stmt.run(cleanType, cleanParentId, cleanParentName, id);
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
  * Renomme un emplacement de rangement sur tous les jeux associés
  */
 export function renameLocation(oldName, newName) {
@@ -439,12 +475,20 @@ export function insertOrUpdateGame(game) {
     if (!database) return null;
     const location = game.location || (game.custom_properties ? game.custom_properties.location : null);
     const item_type = game.item_type || null;
+    const parent_bgg_id =
+      game.parent_bgg_id !== undefined && game.parent_bgg_id !== null
+        ? parseInt(game.parent_bgg_id, 10) || null
+        : null;
+    const parent_name =
+      typeof game.parent_name === 'string' && game.parent_name.trim()
+        ? game.parent_name.trim()
+        : null;
 
     const stmt = database.prepare(`
       INSERT INTO games (
         id, title, image_url, thumbnail_url, min_players, max_players, 
-        playing_time, year_published, description, location, rating, num_plays, item_type, last_imported_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        playing_time, year_published, description, location, rating, num_plays, item_type, parent_bgg_id, parent_name, last_imported_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
         image_url = coalesce(excluded.image_url, games.image_url),
@@ -458,6 +502,8 @@ export function insertOrUpdateGame(game) {
         rating = excluded.rating,
         num_plays = excluded.num_plays,
         item_type = coalesce(excluded.item_type, games.item_type),
+        parent_bgg_id = coalesce(excluded.parent_bgg_id, games.parent_bgg_id),
+        parent_name = coalesce(excluded.parent_name, games.parent_name),
         last_imported_at = excluded.last_imported_at
     `);
     
@@ -474,7 +520,9 @@ export function insertOrUpdateGame(game) {
       location || null,
       game.rating ?? null,
       game.num_plays ?? 0,
-      item_type || null
+      item_type || null,
+      parent_bgg_id,
+      parent_name
     );
   } catch (e) {
     return null;

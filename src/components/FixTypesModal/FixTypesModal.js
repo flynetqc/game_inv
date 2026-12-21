@@ -17,6 +17,7 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
   const [processedCount, setProcessedCount] = useState(0);
   const [toExpansionCount, setToExpansionCount] = useState(0);
   const [toStandaloneCount, setToStandaloneCount] = useState(0);
+  const [parentLinkedCount, setParentLinkedCount] = useState(0);
   const [unchangedCount, setUnchangedCount] = useState(0);
   const [notFoundCount, setNotFoundCount] = useState(0);
   const [batchErrors, setBatchErrors] = useState(0);
@@ -43,6 +44,7 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
     setProcessedCount(0);
     setToExpansionCount(0);
     setToStandaloneCount(0);
+    setParentLinkedCount(0);
     setUnchangedCount(0);
     setNotFoundCount(0);
     setBatchErrors(0);
@@ -91,14 +93,21 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
         } else {
           setToExpansionCount((prev) => prev + (data.toExpansionCount || 0));
           setToStandaloneCount((prev) => prev + (data.toStandaloneCount || 0));
+          setParentLinkedCount((prev) => prev + (data.parentLinkedCount || 0));
           setUnchangedCount((prev) => prev + (data.unchangedCount || 0));
           setNotFoundCount((prev) => prev + (data.notFoundCount || 0));
 
           if (Array.isArray(data.updated) && data.updated.length > 0) {
             setReclassified((prev) => [...data.updated, ...prev]);
-            if (onTypesUpdated) {
-              onTypesUpdated(data.updated);
-            }
+          }
+          const allChanges =
+            Array.isArray(data.parentUpdates) && data.parentUpdates.length > 0
+              ? data.parentUpdates
+              : Array.isArray(data.updated)
+                ? data.updated
+                : [];
+          if (allChanges.length > 0 && onTypesUpdated) {
+            onTypesUpdated(allChanges);
           }
         }
       } catch (err) {
@@ -135,7 +144,7 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
             <div>
               <h2 className={styles.title}>Resynchroniser les types (Base / Extension)</h2>
               <p className={styles.subtitle}>
-                Vérifie le vrai attribut BGG (`boardgame` vs `boardgameexpansion`) par lots de 20
+                Vérifie le type BGG et rattache chaque extension à son jeu de base (`parent_bgg_id`) par lots de 20
               </p>
             </div>
           </div>
@@ -200,6 +209,11 @@ export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
                 <span className={`${styles.counterPill} ${styles.pillBase}`}>
                   📦 +{toStandaloneCount} en Jeu de base
                 </span>
+                {parentLinkedCount > 0 && (
+                  <span className={`${styles.counterPill} ${styles.pillExp}`}>
+                    🔗 {parentLinkedCount} lien(s) parent
+                  </span>
+                )}
                 <span className={styles.counterPill}>
                   ✓ {unchangedCount} inchangés
                 </span>

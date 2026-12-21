@@ -99,12 +99,34 @@ export function parseBggXml(xmlText) {
     while ((catMatch = catRegex.exec(innerContent)) !== null) {
       themes.push(decodeEntities(catMatch[1]));
     }
-    
+
+    // Extraction du jeu de base parent pour les extensions (inbound="true")
+    let parent_bgg_id = null;
+    let parent_name = null;
+    if (bgg_type === 'boardgameexpansion') {
+      const linkRegex = /<link\b[^>]*>/g;
+      let linkMatch;
+      while ((linkMatch = linkRegex.exec(innerContent)) !== null) {
+        const tag = linkMatch[0];
+        if (/\btype="boardgameexpansion"/.test(tag) && /\binbound="true"/.test(tag)) {
+          const parentIdMatch = tag.match(/\bid="(\d+)"/);
+          const parentValMatch = tag.match(/\bvalue="([^"]*)"/);
+          if (parentIdMatch) {
+            parent_bgg_id = parseInt(parentIdMatch[1], 10);
+            parent_name = parentValMatch ? decodeEntities(parentValMatch[1]) : null;
+            break;
+          }
+        }
+      }
+    }
+
     items.push({
       id,
       title,
       bgg_type,
       item_type,
+      parent_bgg_id,
+      parent_name,
       image_url,
       thumbnail_url,
       description,

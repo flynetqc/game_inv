@@ -7,6 +7,9 @@ export default function GameDetailModal({
   game,
   allCustomTags = [],
   existingLocations = [],
+  parentGame = null,
+  attachedExpansions = [],
+  onSelectGame,
   onLocationCreated,
   onClose,
   onUpdateGame,
@@ -144,6 +147,37 @@ export default function GameDetailModal({
     }
   };
 
+  const handleReturnToParentBox = async () => {
+    setSaving(true);
+    setError(null);
+
+    try {
+      const response = await fetch('/api/games/update', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: game.id,
+          location: null,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Impossible de remettre l'extension dans la boîte.");
+      }
+
+      setLocation('');
+      onUpdateGame(game.id, { location: null, customTags });
+    } catch (err) {
+      console.error(err);
+      setError(err.message || "Erreur de connexion avec le serveur.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Convertir le texte de description en paragraphes
   const renderDescription = (text) => {
     if (!text) return <p>Aucune description disponible.</p>;
@@ -199,6 +233,30 @@ export default function GameDetailModal({
               <label htmlFor="locationInput" className={styles.label}>
                 📍 Localisation dans la bibliothèque
               </label>
+
+              {game.item_type === 'expansion' && (parentGame || game.parent_name) && (
+                <div className={styles.parentInfoBox}>
+                  <span className={styles.parentInfoLabel}>Jeu de base :</span>
+                  {parentGame && onSelectGame ? (
+                    <button
+                      type="button"
+                      className={styles.parentLinkBtn}
+                      onClick={() => onSelectGame(parentGame)}
+                    >
+                      {parentGame.title} ↗
+                    </button>
+                  ) : (
+                    <span className={styles.parentInfoName}>{game.parent_name}</span>
+                  )}
+                </div>
+              )}
+
+              {game.item_type === 'expansion' && !location.trim() && parentGame?.location && (
+                <div className={styles.inheritedStatusBadge}>
+                  📦 Dans la boîte ({parentGame.location})
+                </div>
+              )}
+
               <input
                 id="locationInput"
                 type="text"
@@ -252,6 +310,18 @@ export default function GameDetailModal({
                   {saving ? 'Enregistrement...' : 'Enregistrer'}
                 </button>
               </div>
+
+              {game.item_type === 'expansion' &&
+                ((game.location && game.location.trim()) || location.trim()) && (
+                  <button
+                    type="button"
+                    onClick={handleReturnToParentBox}
+                    className={styles.returnToBoxBtn}
+                    disabled={saving}
+                  >
+                    📦 Remettre dans la boîte du jeu de base
+                  </button>
+                )}
             </form>
 
             {/* Section Code-barres (UPC) */}
@@ -417,6 +487,58 @@ export default function GameDetailModal({
 
               {tagError && <div className={styles.error}>{tagError}</div>}
             </div>
+
+            {/* Extensions rattachées (pour un jeu de base) */}
+            {game.item_type !== 'expansion' && attachedExpansions.length > 0 && (
+              <div className={styles.tagSection}>
+                <h3 className={styles.sectionTitle}>
+                  Extensions rattachées ({attachedExpansions.length})
+                </h3>
+                <div className={styles.attachedList}>
+                  {attachedExpansions.map((exp) => {
+                    const explicitLoc = exp.location && exp.location.trim();
+                    return (
+                      <button
+                        type="button"
+                        key={exp.id}
+                        className={styles.attachedItem}
+                        onClick={() => onSelectGame && onSelectGame(exp)}
+                      >
+                        <div className={styles.attachedThumbWrapper}>
+                          {exp.thumbnail_url || exp.image_url ? (
+                            <img
+                              src={exp.thumbnail_url || exp.image_url}
+                              alt={exp.title}
+                              className={styles.attachedThumb}
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span>🧩</span>
+                          )}
+                        </div>
+                        <div className={styles.attachedInfo}>
+                          <span className={styles.attachedTitle}>{exp.title}</span>
+                          {exp.year_published && (
+                            <span className={styles.attachedYear}>({exp.year_published})</span>
+                          )}
+                        </div>
+                        <span
+                          className={`${styles.attachedBadge} ${
+                            explicitLoc ? styles.attachedBadgeShelf : styles.attachedBadgeBox
+                          }`}
+                        >
+                          {explicitLoc
+                            ? `📍 ${explicitLoc}`
+                            : game.location && game.location.trim()
+                              ? `📦 Dans la boîte (${game.location.trim()})`
+                              : '📦 Dans la boîte'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Description */}
             <div className={styles.descriptionSection}>

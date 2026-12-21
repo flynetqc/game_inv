@@ -188,6 +188,164 @@
   cursor: not-allowed;
 }
 
+.parentInfoBox {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  background: #f8fafc;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
+
+.parentInfoLabel {
+  font-weight: 700;
+}
+
+.parentInfoName {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.parentLinkBtn {
+  background: none;
+  border: none;
+  color: var(--primary);
+  font-weight: 800;
+  font-size: 0.78rem;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+
+.parentLinkBtn:hover {
+  text-decoration: underline;
+}
+
+.inheritedStatusBadge {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+}
+
+.returnToBoxBtn {
+  width: 100%;
+  margin-top: 0.2rem;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.returnToBoxBtn:hover:not(:disabled) {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+}
+
+.returnToBoxBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.attachedList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.attachedItem {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  background: #f8fafc;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 0.5rem 0.7rem;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.attachedItem:hover {
+  border-color: var(--primary);
+  background: #fff7ed;
+}
+
+.attachedThumbWrapper {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #e2e8f0;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.attachedThumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.attachedInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.attachedTitle {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachedYear {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.attachedBadge {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.18rem 0.5rem;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.attachedBadgeBox {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}
+
+.attachedBadgeShelf {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+
 .formActions {
   display: flex;
   gap: 0.5rem;

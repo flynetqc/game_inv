@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { fetchBggUserCollection } from '@/lib/bgg';
+import { fetchBggUserCollection, fetchBggDetails } from '@/lib/bgg';
 import { 
   insertOrUpdateGame,
   updateGameItemType,
+  updateGameTypeAndParent,
   setSetting,
   getSetting,
   getGames
@@ -37,9 +38,9 @@ export async function POST(request) {
       }, { status: 404 });
     }
 
-    // Récupérer les jeux déjà en base pour compter les nouveaux vs mis à jour
+    // Récupérer les jeux déjà en base pour compter les nouveaux vs mis à jour et repérer les extensions sans parent
     const existingGames = getGames() || [];
-    const existingIds = new Set(existingGames.map(g => g.id));
+    const existingMap = new Map(existingGames.map(g => [g.id, g]));
 
     let newCount = 0;
     let updatedCount = 0;
@@ -47,9 +48,11 @@ export async function POST(request) {
     let preorderedCount = 0;
     let expansionCount = 0;
     let standaloneCount = 0;
+    const expansionsNeedingParent = [];
 
     for (const game of bggGames) {
-      if (existingIds.has(game.id)) {
+      const existing = existingMap.get(game.id);
+      if (existing) {
         updatedCount++;
       } else {
         newCount++;
@@ -62,8 +65,37 @@ export async function POST(request) {
       insertOrUpdateGame(game);
       if (game.item_type === 'expansion' || game.item_type === 'standalone') {
         updateGameItemType(game.id, game.item_type);
-        if (game.item_type === 'expansion') expansionCount++;
-        else standaloneCount++;
+        if (game.item_type === 'expansion') {
+          expansionCount++;
+          if (!existing?.parent_bgg_id) {
+            expansionsNeedingParent.push(game.id);
+          }
+        } else {
+          standaloneCount++;
+        }
+      }
+    }
+
+    // Enrichir parent_bgg_id / parent_name via /thing?id=... (lots de 20, plafonné à 6 lots pour rester sous 60s)
+    let parentLinkedCount = 0;
+    const batchSize = 20;
+    const maxBatches = 6;
+    const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+    const toEnrich = expansionsNeedingParent.slice(0, batchSize * maxBatches);
+
+    for (let i = 0; i < toEnrich.length; i += batchSize) {
+      if (i > 0) await delay(1000);
+      const batchIds = toEnrich.slice(i, i + batchSize);
+      try {
+        const details = await fetchBggDetails(batchIds, token);
+        for (const d of details) {
+          if (d.item_type === 'expansion' && d.parent_bgg_id) {
+            updateGameTypeAndParent(d.id, d.item_type, d.parent_bgg_id, d.parent_name);
+            parentLinkedCount++;
+          }
+        }
+      } catch (err) {
+        console.warn(`Enrichissement parent_bgg_id ignoré pour le lot [${batchIds.join(', ')}]:`, err.message);
       }
     }
 
@@ -72,7 +104,7 @@ export async function POST(request) {
 
     return NextResponse.json({
       success: true,
-      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${ownedCount} possédé(s), ${preorderedCount} précommandé(s), ${expansionCount} extension(s)).`,
+      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${ownedCount} possédé(s), ${preorderedCount} précommandé(s), ${expansionCount} extension(s)${parentLinkedCount > 0 ? `, ${parentLinkedCount} liée(s) à leur jeu de base` : ''}).`,
       total: bggGames.length,
       newCount,
       updatedCount,
@@ -80,6 +112,7 @@ export async function POST(request) {
       preorderedCount,
       expansionCount,
       standaloneCount,
+      parentLinkedCount,
       games: refreshedGames
     });
 

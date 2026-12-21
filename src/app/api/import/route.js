@@ -240,7 +240,9 @@ export async function POST(request) {
         location: gameData.location || null,
         rating: gameData.rating || null,
         num_plays: gameData.num_plays || 0,
-        item_type: bggDetail?.item_type || gameData.item_type || null
+        item_type: bggDetail?.item_type || gameData.item_type || null,
+        parent_bgg_id: bggDetail?.parent_bgg_id ?? null,
+        parent_name: bggDetail?.parent_name ?? null
       };
       
       try {
