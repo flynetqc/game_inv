@@ -720,6 +720,7 @@
   gap: 0.35rem;
   max-height: 80px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .quickSuggestionPill {

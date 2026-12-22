@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import useLockBodyScroll from '@/hooks/useLockBodyScroll';
 import styles from './AdminManagerModal.module.css';
 
 export default function AdminManagerModal({
@@ -16,6 +17,7 @@ export default function AdminManagerModal({
   onTagCreated,
   onForceSyncCloud,
 }) {
+  useLockBodyScroll();
   const [activeTab, setActiveTab] = useState('locations'); // 'locations' ou 'tags'
   const [searchQuery, setSearchQuery] = useState('');
   const [newLocationInput, setNewLocationInput] = useState('');

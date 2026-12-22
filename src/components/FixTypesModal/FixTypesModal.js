@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useRef } from 'react';
+import useLockBodyScroll from '@/hooks/useLockBodyScroll';
 import styles from './FixTypesModal.module.css';
 
 const BATCH_SIZE = 20;
 const BATCH_DELAY_MS = 1100;
 
 export default function FixTypesModal({ games = [], onTypesUpdated, onClose }) {
+  useLockBodyScroll();
   const [running, setRunning] = useState(false);
   const [finished, setFinished] = useState(false);
   const [stopped, setStopped] = useState(false);

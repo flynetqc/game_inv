@@ -1,6 +1,7 @@
 'use client';
 
 import ShelfPhotoScanner from './ShelfPhotoScanner';
+import useLockBodyScroll from '@/hooks/useLockBodyScroll';
 import styles from './BarcodeScanModal.module.css';
 
 export default function BarcodeScanModal({
@@ -10,6 +11,7 @@ export default function BarcodeScanModal({
   onSaveLocations,
   onLocationCreated,
 }) {
+  useLockBodyScroll();
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>

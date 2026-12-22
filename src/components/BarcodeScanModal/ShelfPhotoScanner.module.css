@@ -94,6 +94,7 @@
   gap: 0.35rem;
   max-height: 90px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .pill {

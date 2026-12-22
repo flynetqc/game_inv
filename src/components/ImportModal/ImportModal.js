@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import useLockBodyScroll from '@/hooks/useLockBodyScroll';
 import styles from './ImportModal.module.css';
 
 export default function ImportModal({
@@ -9,6 +10,7 @@ export default function ImportModal({
   existingGames = [],
   onExpansionLinksResolved,
 }) {
+  useLockBodyScroll();
   const [activeTab, setActiveTab] = useState('bgg'); // 'bgg' ou 'csv'
   
   // États BGG API

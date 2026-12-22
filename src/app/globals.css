@@ -103,4 +103,6 @@ a {
   align-items: center;
   z-index: 1000;
   padding: 1.5rem;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }

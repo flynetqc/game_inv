@@ -11,6 +11,7 @@ import AdminManagerModal from './AdminManagerModal/AdminManagerModal';
 import FixTypesModal from './FixTypesModal/FixTypesModal';
 import ChallengesView from './ChallengesView/ChallengesView';
 import { supabase } from '@/lib/supabase';
+import useLockBodyScroll from '@/hooks/useLockBodyScroll';
 import styles from './CollectionManager.module.css';
 
 // Supprime les accents, trémas, macrons et signes diacritiques (ex: Gùgōng -> gugong, Château -> chateau)
@@ -89,6 +90,8 @@ export default function CollectionManager({
   const [quickLocation, setQuickLocation] = useState('');
   const [quickSaving, setQuickSaving] = useState(false);
   const [quickError, setQuickError] = useState(null);
+
+  useLockBodyScroll(Boolean(quickEditGame));
 
   // Charger les modifications depuis Supabase Cloud et localStorage
   useEffect(() => {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useMemo } from 'react';
+import useLockBodyScroll from '@/hooks/useLockBodyScroll';
 import styles from './InventorySyncModal.module.css';
 
 const CSV_TEMPLATE_CONTENT = [
@@ -27,6 +28,7 @@ export default function InventorySyncModal({
   onClose,
   onSyncSuccess,
 }) {
+  useLockBodyScroll();
   const [step, setStep] = useState('upload'); // 'upload' ou 'preview'
   const [file, setFile] = useState(null);
   const [rawText, setRawText] = useState('');

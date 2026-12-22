@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import useLockBodyScroll from '@/hooks/useLockBodyScroll';
 import styles from './GameDetailModal.module.css';
 
 function normalizeList(val) {
@@ -29,6 +30,7 @@ export default function GameDetailModal({
   onClose,
   onUpdateGame,
 }) {
+  useLockBodyScroll();
   const [location, setLocation] = useState(game.location || '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);

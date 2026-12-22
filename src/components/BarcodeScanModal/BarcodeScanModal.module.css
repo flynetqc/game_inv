@@ -71,6 +71,7 @@
   flex-direction: column;
   gap: 1.25rem;
   overflow-y: auto;
+  overscroll-behavior: contain;
   flex-grow: 1;
   min-height: 0;
   scrollbar-width: thin;
