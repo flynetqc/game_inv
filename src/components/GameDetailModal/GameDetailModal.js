@@ -3,6 +3,21 @@
 import { useState } from 'react';
 import styles from './GameDetailModal.module.css';
 
+function normalizeList(val) {
+  if (Array.isArray(val)) {
+    return val.map((item) => String(item || '').trim()).filter(Boolean);
+  }
+  if (typeof val === 'string' && val.trim()) {
+    return val
+      .split(/[,;\n]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+const MECHANICS_PREVIEW_LIMIT = 7;
+
 export default function GameDetailModal({
   game,
   allCustomTags = [],
@@ -21,6 +36,7 @@ export default function GameDetailModal({
   const [customTags, setCustomTags] = useState(game.customTags || []);
   const [newTag, setNewTag] = useState('');
   const [tagError, setTagError] = useState(null);
+  const [showAllMechanics, setShowAllMechanics] = useState(false);
 
   const handleAddTag = async (e) => {
     e.preventDefault();
@@ -195,14 +211,22 @@ export default function GameDetailModal({
 
   const trimmedParentLoc = parentGame?.location ? String(parentGame.location).trim() : '';
   const trimmedGameLoc = game.location ? String(game.location).trim() : '';
+  const themesList = normalizeList(game.themes);
+  const mechanicsList = normalizeList(game.mechanics);
+  const visibleMechanics = showAllMechanics
+    ? mechanicsList
+    : mechanicsList.slice(0, MECHANICS_PREVIEW_LIMIT);
+  const hiddenMechanicsCount = Math.max(0, mechanicsList.length - MECHANICS_PREVIEW_LIMIT);
 
   let playersStr = '';
   if (game.min_players && game.max_players) {
-    playersStr = game.min_players === game.max_players 
-      ? `${game.min_players} Joueurs` 
-      : `${game.min_players}-${game.max_players} Joueurs`;
+    playersStr =
+      game.min_players === game.max_players
+        ? `${game.min_players} ${game.min_players > 1 ? 'joueurs' : 'joueur'}`
+        : `${game.min_players}–${game.max_players} joueurs`;
   } else if (game.min_players || game.max_players) {
-    playersStr = `${game.min_players || game.max_players} Joueurs`;
+    const count = game.min_players || game.max_players;
+    playersStr = `${count} ${count > 1 ? 'joueurs' : 'joueur'}`;
   } else {
     playersStr = 'N/A';
   }
@@ -210,10 +234,6 @@ export default function GameDetailModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <button className={styles.closeButton} onClick={onClose}>
-          &times;
-        </button>
-
         <div className={styles.container}>
           {/* Section Pochette & Édition Localisation */}
           <div className={styles.sidebar}>
@@ -351,7 +371,16 @@ export default function GameDetailModal({
 
           {/* Section Détails & Métadonnées */}
           <div className={styles.mainContent}>
-            <div className={styles.header}>
+            {/* Bandeau supérieur coloré */}
+            <div className={styles.headerBanner}>
+              <button
+                type="button"
+                className={styles.closeButton}
+                onClick={onClose}
+                aria-label="Fermer"
+              >
+                &times;
+              </button>
               <h1 className={styles.title}>{game.title}</h1>
               <div className={styles.metaRow}>
                 {game.year_published && (
@@ -361,7 +390,9 @@ export default function GameDetailModal({
                   <span className={styles.ratingBadge}>⭐ {game.rating.toFixed(1)} / 10</span>
                 )}
                 {game.num_plays > 0 && (
-                  <span className={styles.playsBadge}>🎲 {game.num_plays} {game.num_plays > 1 ? 'parties' : 'partie'}</span>
+                  <span className={styles.playsBadge}>
+                    🎲 {game.num_plays} {game.num_plays > 1 ? 'parties' : 'partie'}
+                  </span>
                 )}
                 {game.item_type === 'expansion' && (
                   <span className={styles.expansionBadge}>Extension</span>
@@ -369,185 +400,209 @@ export default function GameDetailModal({
               </div>
             </div>
 
-            {/* Quick Stats Grid */}
-            <div className={styles.statsGrid}>
-              <div className={styles.statCard}>
-                <span className={styles.statIcon}>👤</span>
-                <span className={styles.statLabel}>Joueurs</span>
-                <span className={styles.statValue}>{playersStr}</span>
+            {/* Barre de métadonnées horizontale */}
+            <div className={styles.metaBar}>
+              <div className={styles.metaBarItem}>
+                <span className={styles.metaIcon} aria-hidden="true">👤</span>
+                <span className={styles.metaValue}>{playersStr}</span>
               </div>
-              <div className={styles.statCard}>
-                <span className={styles.statIcon}>⏳</span>
-                <span className={styles.statLabel}>Durée</span>
-                <span className={styles.statValue}>{game.playing_time ? `${game.playing_time} min` : 'N/A'}</span>
-              </div>
-              <div className={styles.statCard}>
-                <span className={styles.statIcon}>🆔</span>
-                <span className={styles.statLabel}>BGG ID</span>
-                <span className={styles.statValue}>
-                  <a 
-                    href={`https://boardgamegeek.com/boardgame/${game.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.bggLink}
-                  >
-                    #{game.id} ↗
-                  </a>
+              <div className={styles.metaBarItem}>
+                <span className={styles.metaIcon} aria-hidden="true">⏳</span>
+                <span className={styles.metaValue}>
+                  {game.playing_time ? `${game.playing_time} min` : 'N/A'}
                 </span>
+              </div>
+              <div className={styles.metaBarItem}>
+                <a
+                  href={`https://boardgamegeek.com/boardgame/${game.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.bggLink}
+                >
+                  <span className={styles.bggPill}>BGG</span>
+                  <span>#{game.id} ↗</span>
+                </a>
               </div>
             </div>
 
-            {/* Thématiques */}
-            {game.themes && game.themes.length > 0 && (
-              <div className={styles.tagSection}>
-                <h3 className={styles.sectionTitle}>Thématiques</h3>
-                <div className={styles.tagsContainer}>
-                  {game.themes.map((theme) => (
-                    <span key={theme} className={`${styles.tag} ${styles.themeTag}`}>
-                      {theme}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
+            <div className={styles.contentBody}>
+              {/* Thématiques et Mécaniques en 2 colonnes */}
+              {(themesList.length > 0 || mechanicsList.length > 0) && (
+                <div className={styles.taxonomyGrid}>
+                  <div className={styles.taxonomyCol}>
+                    <h3 className={styles.sectionTitle}>Thématiques</h3>
+                    {themesList.length > 0 ? (
+                      <ul className={styles.bulletList}>
+                        {themesList.map((theme) => (
+                          <li key={theme} className={styles.bulletItem}>
+                            <span className={styles.bulletDot} aria-hidden="true" />
+                            <span>{theme}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className={styles.emptyTaxonomy}>Aucune thématique</span>
+                    )}
+                  </div>
 
-            {/* Mécaniques */}
-            {game.mechanics && game.mechanics.length > 0 && (
-              <div className={styles.tagSection}>
-                <h3 className={styles.sectionTitle}>Mécaniques</h3>
-                <div className={styles.tagsContainer}>
-                  {game.mechanics.map((mechanic) => (
-                    <span key={mechanic} className={`${styles.tag} ${styles.mechanicTag}`}>
-                      {mechanic}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Mots-clés personnalisés (Tags) */}
-            <div className={styles.tagSection}>
-              <h3 className={styles.sectionTitle}>Mes Mots-clés (Tags)</h3>
-              <div className={styles.tagsContainer}>
-                {customTags.length > 0 ? (
-                  customTags.map((tag) => (
-                    <span key={tag} className={`${styles.tag} ${styles.customTag}`}>
-                      {tag}
-                      <button 
-                        type="button" 
-                        onClick={() => handleRemoveTag(tag)}
-                        className={styles.removeTagBtn}
-                        title="Supprimer ce tag"
-                      >
-                        &times;
-                      </button>
-                    </span>
-                  ))
-                ) : (
-                  <span className={styles.noTags}>Aucun mot-clé personnalisé.</span>
-                )}
-              </div>
-              
-              <form onSubmit={handleAddTag} className={styles.addTagForm}>
-                <input
-                  type="text"
-                  list={`existing-tags-${game.id}`}
-                  placeholder="Ajouter ou choisir un tag (ex: Grèce antique...)"
-                  value={newTag}
-                  onChange={(e) => setNewTag(e.target.value)}
-                  className={styles.tagInput}
-                />
-                <datalist id={`existing-tags-${game.id}`}>
-                  {allCustomTags.map((t) => (
-                    <option key={t} value={t} />
-                  ))}
-                </datalist>
-                <button type="submit" className={styles.addTagBtn}>
-                  + Ajouter
-                </button>
-              </form>
-
-              {allCustomTags.filter(t => !customTags.includes(t)).length > 0 && (
-                <div className={styles.existingTagsBar}>
-                  <span className={styles.existingTagsLabel}>🏷️ Mots-clés existants (cliquer pour ajouter) :</span>
-                  <div className={styles.existingTagsList}>
-                    {allCustomTags
-                      .filter(t => !customTags.includes(t))
-                      .map((tag) => (
-                        <button
-                          type="button"
-                          key={tag}
-                          onClick={() => handleQuickAddTag(tag)}
-                          className={styles.existingTagBtn}
-                          title={`Ajouter "${tag}"`}
-                        >
-                          + {tag}
-                        </button>
-                      ))}
+                  <div className={styles.taxonomyCol}>
+                    <h3 className={styles.sectionTitle}>Mécaniques</h3>
+                    {mechanicsList.length > 0 ? (
+                      <ul className={styles.bulletList}>
+                        {visibleMechanics.map((mechanic) => (
+                          <li key={mechanic} className={styles.bulletItem}>
+                            <span className={styles.bulletDot} aria-hidden="true" />
+                            <span>{mechanic}</span>
+                          </li>
+                        ))}
+                        {hiddenMechanicsCount > 0 && (
+                          <li className={styles.bulletItem}>
+                            <span className={styles.bulletDot} aria-hidden="true" />
+                            <button
+                              type="button"
+                              className={styles.moreToggleBtn}
+                              onClick={() => setShowAllMechanics((prev) => !prev)}
+                            >
+                              {showAllMechanics
+                                ? 'Réduire'
+                                : `+${hiddenMechanicsCount} autres`}
+                            </button>
+                          </li>
+                        )}
+                      </ul>
+                    ) : (
+                      <span className={styles.emptyTaxonomy}>Aucune mécanique</span>
+                    )}
                   </div>
                 </div>
               )}
 
-              {tagError && <div className={styles.error}>{tagError}</div>}
-            </div>
-
-            {/* Extensions rattachées (pour un jeu de base) */}
-            {game.item_type !== 'expansion' && attachedExpansions.length > 0 && (
+              {/* Mots-clés personnalisés (Tags) */}
               <div className={styles.tagSection}>
-                <h3 className={styles.sectionTitle}>
-                  Extensions rattachées ({attachedExpansions.length})
-                </h3>
-                <div className={styles.attachedList}>
-                  {attachedExpansions.map((exp) => {
-                    const explicitLoc = exp.location ? String(exp.location).trim() : '';
-                    return (
-                      <button
-                        type="button"
-                        key={exp.id}
-                        className={styles.attachedItem}
-                        onClick={() => onSelectGame && onSelectGame(exp)}
-                      >
-                        <div className={styles.attachedThumbWrapper}>
-                          {exp.thumbnail_url || exp.image_url ? (
-                            <img
-                              src={exp.thumbnail_url || exp.image_url}
-                              alt={exp.title}
-                              className={styles.attachedThumb}
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <span>🧩</span>
-                          )}
-                        </div>
-                        <div className={styles.attachedInfo}>
-                          <span className={styles.attachedTitle}>{exp.title}</span>
-                          {exp.year_published && (
-                            <span className={styles.attachedYear}>({exp.year_published})</span>
-                          )}
-                        </div>
-                        <span
-                          className={`${styles.attachedBadge} ${
-                            explicitLoc ? styles.attachedBadgeShelf : styles.attachedBadgeBox
-                          }`}
+                <h3 className={styles.sectionTitle}>Mes Mots-clés</h3>
+                <div className={styles.tagsContainer}>
+                  {customTags.length > 0 ? (
+                    customTags.map((tag) => (
+                      <span key={tag} className={styles.customTagPill}>
+                        {tag}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTag(tag)}
+                          className={styles.removeTagBtn}
+                          title="Supprimer ce tag"
                         >
-                          {explicitLoc
-                            ? `📍 ${explicitLoc}`
-                            : trimmedGameLoc
-                              ? `📦 Dans la boîte (${trimmedGameLoc})`
-                              : '📦 Dans la boîte'}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          &times;
+                        </button>
+                      </span>
+                    ))
+                  ) : (
+                    <span className={styles.noTags}>Aucun mot-clé personnalisé.</span>
+                  )}
                 </div>
-              </div>
-            )}
 
-            {/* Description */}
-            <div className={styles.descriptionSection}>
-              <h3 className={styles.sectionTitle}>Description</h3>
-              <div className={styles.descriptionText}>
-                {renderDescription(game.description)}
+                <form onSubmit={handleAddTag} className={styles.addTagForm}>
+                  <input
+                    type="text"
+                    list={`existing-tags-${game.id}`}
+                    placeholder="Ajouter un mot-clé..."
+                    value={newTag}
+                    onChange={(e) => setNewTag(e.target.value)}
+                    className={styles.tagInput}
+                  />
+                  <datalist id={`existing-tags-${game.id}`}>
+                    {allCustomTags.map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                  </datalist>
+                  <button type="submit" className={styles.addTagBtn}>
+                    Ajouter
+                  </button>
+                </form>
+
+                {allCustomTags.filter((t) => !customTags.includes(t)).length > 0 && (
+                  <div className={styles.existingTagsBar}>
+                    <span className={styles.existingTagsLabel}>
+                      🏷️ Mots-clés existants (cliquer pour ajouter) :
+                    </span>
+                    <div className={styles.existingTagsList}>
+                      {allCustomTags
+                        .filter((t) => !customTags.includes(t))
+                        .map((tag) => (
+                          <button
+                            type="button"
+                            key={tag}
+                            onClick={() => handleQuickAddTag(tag)}
+                            className={styles.existingTagBtn}
+                            title={`Ajouter "${tag}"`}
+                          >
+                            + {tag}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
+                {tagError && <div className={styles.error}>{tagError}</div>}
+              </div>
+
+              {/* Extensions rattachées (pour un jeu de base) */}
+              {game.item_type !== 'expansion' && attachedExpansions.length > 0 && (
+                <div className={styles.tagSection}>
+                  <h3 className={styles.sectionTitle}>
+                    Extensions rattachées ({attachedExpansions.length})
+                  </h3>
+                  <div className={styles.attachedList}>
+                    {attachedExpansions.map((exp) => {
+                      const explicitLoc = exp.location ? String(exp.location).trim() : '';
+                      return (
+                        <button
+                          type="button"
+                          key={exp.id}
+                          className={styles.attachedItem}
+                          onClick={() => onSelectGame && onSelectGame(exp)}
+                        >
+                          <div className={styles.attachedThumbWrapper}>
+                            {exp.thumbnail_url || exp.image_url ? (
+                              <img
+                                src={exp.thumbnail_url || exp.image_url}
+                                alt={exp.title}
+                                className={styles.attachedThumb}
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <span>🧩</span>
+                            )}
+                          </div>
+                          <div className={styles.attachedInfo}>
+                            <span className={styles.attachedTitle}>{exp.title}</span>
+                            {exp.year_published && (
+                              <span className={styles.attachedYear}>({exp.year_published})</span>
+                            )}
+                          </div>
+                          <span
+                            className={`${styles.attachedBadge} ${
+                              explicitLoc ? styles.attachedBadgeShelf : styles.attachedBadgeBox
+                            }`}
+                          >
+                            {explicitLoc
+                              ? `📍 ${explicitLoc}`
+                              : trimmedGameLoc
+                                ? `📦 Dans la boîte (${trimmedGameLoc})`
+                                : '📦 Dans la boîte'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Description */}
+              <div className={styles.descriptionSection}>
+                <h3 className={styles.sectionTitle}>Description</h3>
+                <div className={styles.descriptionText}>
+                  {renderDescription(game.description)}
+                </div>
               </div>
             </div>
           </div>
