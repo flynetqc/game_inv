@@ -276,10 +276,10 @@ async function fetchCollectionXml(url, headers, activeUser) {
  * et le paramètre d'exclusion pour "For Trade" est trade=0 (l'attribut XML étant fortrade="1").
  * On lance donc des requêtes séparées puis on fusionne/dédoublonne par ID.
  * Interroge aussi subtype=boardgameexpansion pour distinguer fiablement les extensions des jeux de base,
- * et trade=1&brief=1 pour recenser et exclure explicitement les jeux "For Trade".
+ * trade=1&brief=1 pour exclure les jeux "For Trade" et prevowned=1&brief=1 pour exclure les jeux "Prev. Owned".
  * @param {string} username Nom d'utilisateur BGG (ex: 'flynetqc')
  * @param {string} token Clé d'API Bearer de BGG
- * @returns {Promise<{ games: Array, excludedForTradeIds: Array<number>, excludedForTradeCount: number }>}
+ * @returns {Promise<{ games: Array, excludedForTradeIds: Array<number>, excludedForTradeCount: number, excludedPrevOwnedIds: Array<number>, excludedPrevOwnedCount: number }>}
  */
 export async function fetchBggUserCollection(username = 'flynetqc', token = '') {
   const activeUser = username || process.env.BGG_USERNAME || 'flynetqc';
@@ -292,6 +292,7 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
   const ownedExpUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&own=1&prevowned=0&trade=0&subtype=boardgameexpansion`;
   const preorderedExpUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&preordered=1&prevowned=0&trade=0&subtype=boardgameexpansion`;
   const forTradeUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&trade=1&brief=1`;
+  const prevOwnedUrl = `https://boardgamegeek.com/xmlapi2/collection?username=${encodedUser}&prevowned=1&brief=1`;
 
   const headers = {
     'User-Agent': 'GeekShelf/1.0.0 (Local board game collection manager; client-side/self-hosted)'
@@ -329,10 +330,30 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
     console.warn("Impossible de récupérer la liste For Trade depuis BGG:", err.message);
   }
 
-  // Fusion / dédoublonnage par ID avec filtrage défensif sur <status>
+  // 2c. Jeux marqués "Prev. Owned" (prevowned=1&brief=1) pour exclusion explicite et nettoyage local
+  const prevOwnedMap = new Map();
+  try {
+    await pause(350);
+    const prevOwnedXml = await fetchCollectionXml(prevOwnedUrl, headers, activeUser);
+    const prevOwnedItems = parseBggCollectionXml(prevOwnedXml);
+    for (const poItem of prevOwnedItems) {
+      if (!isNaN(poItem.id) && poItem.id > 0) {
+        prevOwnedMap.set(poItem.id, poItem.title || `#${poItem.id}`);
+      }
+    }
+  } catch (err) {
+    console.warn("Impossible de récupérer la liste Prev. Owned depuis BGG:", err.message);
+  }
+
+  // Fusion / dédoublonnage par ID avec filtrage défensif strict sur <status>
   const mergedMap = new Map();
   for (const item of [...ownedItems, ...preorderedItems]) {
-    if (item.status?.prevowned) continue;
+    if (item.status?.prevowned || prevOwnedMap.has(item.id)) {
+      if (!prevOwnedMap.has(item.id) && !isNaN(item.id) && item.id > 0) {
+        prevOwnedMap.set(item.id, item.title || `#${item.id}`);
+      }
+      continue;
+    }
     if (item.status?.fortrade || forTradeMap.has(item.id)) {
       if (!forTradeMap.has(item.id) && !isNaN(item.id) && item.id > 0) {
         forTradeMap.set(item.id, item.title || `#${item.id}`);
@@ -408,6 +429,8 @@ export async function fetchBggUserCollection(username = 'flynetqc', token = '') 
     games: finalItems,
     excludedForTradeIds: Array.from(forTradeMap.keys()),
     excludedForTradeCount: forTradeMap.size,
+    excludedPrevOwnedIds: Array.from(prevOwnedMap.keys()),
+    excludedPrevOwnedCount: prevOwnedMap.size,
   };
 }
 

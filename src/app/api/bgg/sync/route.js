@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fetchBggUserCollection, fetchBggDetails } from '@/lib/bgg';
+import fallbackGames from '@/lib/games_fallback.json';
 import { 
   insertOrUpdateGame,
   updateGameItemType,
@@ -35,17 +36,11 @@ export async function POST(request) {
       games: bggGames = [],
       excludedForTradeIds = [],
       excludedForTradeCount = 0,
+      excludedPrevOwnedIds = [],
+      excludedPrevOwnedCount = 0,
     } = await fetchBggUserCollection(username, token);
 
-    const removedForTradeFromDbCount =
-      excludedForTradeIds.length > 0 ? deleteGamesByIds(excludedForTradeIds) : 0;
-    const excludedForTradeSet = new Set(excludedForTradeIds.map(String));
-
-    console.log(
-      `[BGG Sync] ${excludedForTradeCount} jeu(x) "For Trade" exclu(s) (${removedForTradeFromDbCount} retiré(s) de la base locale).`
-    );
-
-    if (!bggGames || bggGames.length === 0) {
+    if (!Array.isArray(bggGames) || bggGames.length === 0) {
       return NextResponse.json({
         error: `Aucun jeu trouvé pour l'utilisateur "${username}" ou la collection est vide.`
       }, { status: 404 });
@@ -54,6 +49,7 @@ export async function POST(request) {
     // Récupérer les jeux déjà en base pour compter les nouveaux vs mis à jour et repérer les extensions sans parent
     const existingGames = getGames() || [];
     const existingMap = new Map(existingGames.map(g => [String(g.id), g]));
+    const validBggIdSet = new Set(bggGames.map(g => String(g.id)));
     const collectionIdSet = new Set([
       ...existingGames.map(g => String(g.id)),
       ...bggGames.map(g => String(g.id)),
@@ -132,19 +128,48 @@ export async function POST(request) {
     // Extensions qui n'ont toujours pas de parent_bgg_id après cet appel (le frontend peut chaîner la suite)
     const pendingExpansionIds = expansionsNeedingParent.filter(id => !enrichedSet.has(String(id)));
 
-    // Récupérer la collection fraîche (avec filtre défensif contre les jeux For Trade)
-    const refreshedGames = (getGames() || []).filter(
-      (g) => !excludedForTradeSet.has(String(g.id))
+    // Nettoyage automatique (prune) sécurisé : uniquement car bggGames.length > 0
+    // Retire de SQLite les jeux absents de la liste valide own=1 / preordered=1 (Prev. Owned, For Trade, supprimés de BGG)
+    const staleExistingIds = existingGames
+      .map(g => String(g.id))
+      .filter(id => id && !validBggIdSet.has(id));
+    const staleFallbackIds = (Array.isArray(fallbackGames) ? fallbackGames : [])
+      .map(g => String(g.id))
+      .filter(id => id && !validBggIdSet.has(id));
+    const explicitExcludedIds = [
+      ...excludedForTradeIds.map(String),
+      ...excludedPrevOwnedIds.map(String),
+    ].filter(id => id && !validBggIdSet.has(id));
+
+    const staleDbIds = Array.from(new Set([...staleExistingIds, ...explicitExcludedIds]));
+    const removedFromDbCount = staleDbIds.length > 0 ? deleteGamesByIds(staleDbIds) : 0;
+
+    // Liste complète des IDs exclus (persistée côté client/Supabase pour empêcher la réapparition sur Vercel)
+    const excludedBggIds = Array.from(
+      new Set([...staleExistingIds, ...staleFallbackIds, ...explicitExcludedIds])
+    );
+    const removedCount = Math.max(
+      new Set([...staleExistingIds, ...staleFallbackIds]).size,
+      removedFromDbCount
     );
 
-    const forTradeLabel =
-      excludedForTradeCount > 1
-        ? `${excludedForTradeCount} jeux « For Trade » exclus`
-        : `${excludedForTradeCount} jeu « For Trade » exclu`;
+    console.log(
+      `[BGG Sync] Prune terminé : ${removedFromDbCount} jeu(x) supprimé(s) de SQLite, ${excludedBggIds.length} exclu(s) au total (${excludedPrevOwnedCount} Prev. Owned, ${excludedForTradeCount} For Trade).`
+    );
+
+    // Récupérer la collection fraîche (filtrée défensivement sur les IDs BGG valides)
+    const refreshedGames = (getGames() || []).filter(
+      (g) => validBggIdSet.has(String(g.id))
+    );
+
+    const prunedSummary =
+      removedCount > 0
+        ? `${removedCount} jeu${removedCount > 1 ? 'x' : ''} retiré${removedCount > 1 ? 's' : ''} car Prev. Owned / For Trade / absents de BGG`
+        : '0 jeu retiré';
 
     return NextResponse.json({
       success: true,
-      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${ownedCount} possédé(s), ${preorderedCount} précommandé(s), ${expansionCount} extension(s), ${forTradeLabel}${removedForTradeFromDbCount > 0 ? ` dont ${removedForTradeFromDbCount} retiré(s) de la base` : ''}${parentLinkedCount > 0 ? `, ${parentLinkedCount} liée(s) à leur jeu de base` : ''}).`,
+      message: `Synchronisation BGG réussie ! ${bggGames.length} jeux récupérés (${ownedCount} possédé(s), ${preorderedCount} précommandé(s), ${expansionCount} extension(s), ${prunedSummary}${parentLinkedCount > 0 ? `, ${parentLinkedCount} liée(s) à leur jeu de base` : ''}).`,
       total: bggGames.length,
       newCount,
       updatedCount,
@@ -153,9 +178,12 @@ export async function POST(request) {
       expansionCount,
       standaloneCount,
       parentLinkedCount,
+      removedCount,
+      removedFromDbCount,
+      excludedPrevOwnedCount,
       excludedForTradeCount,
+      excludedBggIds,
       excludedForTradeIds,
-      removedForTradeFromDbCount,
       pendingExpansionIds,
       games: refreshedGames
     });

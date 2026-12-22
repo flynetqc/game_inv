@@ -82,7 +82,7 @@ export default function CollectionManager({
   const menuRef = useRef(null);
   const expansionLinksRef = useRef({});
   const expansionLinksSaveTimerRef = useRef(null);
-  const excludedForTradeIdsRef = useRef([]);
+  const excludedBggIdsRef = useRef([]);
   
   // Quick location edit states
   const [quickEditGame, setQuickEditGame] = useState(null);
@@ -127,12 +127,14 @@ export default function CollectionManager({
         }
       }
 
-      const savedExcludedForTrade = localStorage.getItem('geekshelf_excluded_fortrade_ids');
-      if (savedExcludedForTrade) {
-        const parsedExcluded = JSON.parse(savedExcludedForTrade);
+      const savedExcludedBgg =
+        localStorage.getItem('geekshelf_excluded_bgg_ids') ||
+        localStorage.getItem('geekshelf_excluded_fortrade_ids');
+      if (savedExcludedBgg) {
+        const parsedExcluded = JSON.parse(savedExcludedBgg);
         if (Array.isArray(parsedExcluded)) {
           const cleanExcluded = parsedExcluded.map(String).filter(Boolean);
-          excludedForTradeIdsRef.current = cleanExcluded;
+          excludedBggIdsRef.current = cleanExcluded;
           if (cleanExcluded.length > 0) {
             const excludedSet = new Set(cleanExcluded);
             setGames(prevGames => prevGames.filter(g => !excludedSet.has(getIdKey(g))));
@@ -212,21 +214,22 @@ export default function CollectionManager({
             }
           }
 
-          const metaForTradeRow = data.find(item => item.game_id === -5);
-          if (metaForTradeRow && typeof metaForTradeRow.location === 'string' && metaForTradeRow.location.trim()) {
+          const metaExcludedRow = data.find(item => item.game_id === -5);
+          if (metaExcludedRow && typeof metaExcludedRow.location === 'string' && metaExcludedRow.location.trim()) {
             try {
-              const parsedExcluded = JSON.parse(metaForTradeRow.location);
+              const parsedExcluded = JSON.parse(metaExcludedRow.location);
               if (Array.isArray(parsedExcluded)) {
                 const cleanExcluded = parsedExcluded.map(String).filter(Boolean);
-                excludedForTradeIdsRef.current = cleanExcluded;
-                localStorage.setItem('geekshelf_excluded_fortrade_ids', JSON.stringify(cleanExcluded));
+                excludedBggIdsRef.current = cleanExcluded;
+                localStorage.setItem('geekshelf_excluded_bgg_ids', JSON.stringify(cleanExcluded));
+                localStorage.removeItem('geekshelf_excluded_fortrade_ids');
                 if (cleanExcluded.length > 0) {
                   const excludedSet = new Set(cleanExcluded);
                   setGames(prevGames => prevGames.filter(g => !excludedSet.has(getIdKey(g))));
                 }
               }
             } catch (parseErr) {
-              console.warn("Impossible de lire la liste For Trade depuis Supabase:", parseErr);
+              console.warn("Impossible de lire la liste des jeux exclus depuis Supabase:", parseErr);
             }
           }
 
@@ -302,8 +305,9 @@ export default function CollectionManager({
               const parsedExcluded = JSON.parse(row.location);
               if (Array.isArray(parsedExcluded)) {
                 const cleanExcluded = parsedExcluded.map(String).filter(Boolean);
-                excludedForTradeIdsRef.current = cleanExcluded;
-                localStorage.setItem('geekshelf_excluded_fortrade_ids', JSON.stringify(cleanExcluded));
+                excludedBggIdsRef.current = cleanExcluded;
+                localStorage.setItem('geekshelf_excluded_bgg_ids', JSON.stringify(cleanExcluded));
+                localStorage.removeItem('geekshelf_excluded_fortrade_ids');
                 if (cleanExcluded.length > 0) {
                   const excludedSet = new Set(cleanExcluded);
                   setGames(prevGames => prevGames.filter(g => !excludedSet.has(getIdKey(g))));
@@ -538,16 +542,17 @@ export default function CollectionManager({
     }
   };
 
-  // Persiste la liste des IDs BGG marqués "For Trade" (localStorage + meta row Supabase game_id: -5)
-  // pour éviter leur réapparition après un redémarrage Vercel sur boardgames.db statique
-  const persistExcludedForTradeIds = async (ids = []) => {
+  // Persiste la liste des IDs BGG retirés/exclus (Prev. Owned, For Trade, absents de BGG)
+  // dans localStorage + meta row Supabase game_id: -5 pour éviter leur réapparition sur Vercel
+  const persistExcludedBggIds = async (ids = []) => {
     const cleanIds = Array.from(new Set(ids.map(String).filter(Boolean)));
-    excludedForTradeIdsRef.current = cleanIds;
+    excludedBggIdsRef.current = cleanIds;
 
     try {
-      localStorage.setItem('geekshelf_excluded_fortrade_ids', JSON.stringify(cleanIds));
+      localStorage.setItem('geekshelf_excluded_bgg_ids', JSON.stringify(cleanIds));
+      localStorage.removeItem('geekshelf_excluded_fortrade_ids');
     } catch (e) {
-      console.error("Erreur sauvegarde localStorage exclusions For Trade:", e);
+      console.error("Erreur sauvegarde localStorage exclusions BGG:", e);
     }
 
     if (supabase) {
@@ -558,19 +563,19 @@ export default function CollectionManager({
           updated_at: new Date().toISOString(),
         });
       } catch (err) {
-        console.warn("Erreur sync Supabase exclusions For Trade:", err);
+        console.warn("Erreur sync Supabase exclusions BGG:", err);
       }
     }
   };
 
-  const handleImportOrSyncSuccess = (refreshedGames, excludedForTradeIds) => {
-    const hasExcludedList = Array.isArray(excludedForTradeIds);
+  const handleImportOrSyncSuccess = (refreshedGames, excludedBggIds) => {
+    const hasExcludedList = Array.isArray(excludedBggIds);
     const activeExcludedIds = hasExcludedList
-      ? Array.from(new Set(excludedForTradeIds.map(String).filter(Boolean)))
-      : excludedForTradeIdsRef.current;
+      ? Array.from(new Set(excludedBggIds.map(String).filter(Boolean)))
+      : excludedBggIdsRef.current;
 
     if (hasExcludedList) {
-      persistExcludedForTradeIds(activeExcludedIds);
+      persistExcludedBggIds(activeExcludedIds);
     }
     const excludedSet = new Set(activeExcludedIds);
 
@@ -1119,6 +1124,15 @@ export default function CollectionManager({
       await supabase.from('game_overrides').upsert({
         game_id: -4,
         location: JSON.stringify(expansionLinksRef.current),
+        updated_at: new Date().toISOString()
+      });
+    }
+
+    // 2c. Sauvegarder la liste des IDs BGG exclus (Prev. Owned / For Trade / absents) si présente
+    if (excludedBggIdsRef.current.length > 0) {
+      await supabase.from('game_overrides').upsert({
+        game_id: -5,
+        location: JSON.stringify(excludedBggIdsRef.current),
         updated_at: new Date().toISOString()
       });
     }
