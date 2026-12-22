@@ -65,7 +65,7 @@ export default function CollectionManager({
   const [selectedCustomTag, setSelectedCustomTag] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('');
   const [playerCount, setPlayerCount] = useState('');
-  const [sortBy, setSortBy] = useState('title'); // 'title', 'rating', 'plays', 'year'
+  const [sortBy, setSortBy] = useState('title'); // 'title', 'rating', 'plays', 'year', 'location'
   const [viewMode, setViewMode] = useState('grid'); // 'grid' ou 'list'
   const [itemTypeFilter, setItemTypeFilter] = useState('all'); // 'all', 'standalone', 'expansion'
 
@@ -1189,6 +1189,24 @@ export default function CollectionManager({
     setItemTypeFilter('all');
   };
 
+  // Index rapide des jeux par BGG ID (normalisé en chaîne) pour résoudre les parents/extensions
+  const gameById = new Map(games.map(g => [getIdKey(g), g]));
+  const activeSelectedGame = selectedGame
+    ? gameById.get(getIdKey(selectedGame)) || selectedGame
+    : null;
+
+  // Emplacement effectif d'un jeu (propre, ou hérité du parent pour une extension sans emplacement explicite)
+  const getEffectiveLocation = (game) => {
+    const ownLoc = game.location ? String(game.location).trim() : '';
+    if (ownLoc) return ownLoc;
+    if (game.item_type === 'expansion' && hasParentId(game)) {
+      const parent = gameById.get(String(game.parent_bgg_id));
+      const parentLoc = parent?.location ? String(parent.location).trim() : '';
+      if (parentLoc) return parentLoc;
+    }
+    return '';
+  };
+
   // Appliquer les filtres
   const filteredGames = games.filter((game) => {
     // Recherche par texte (insensible à la casse, aux accents et aux signes diacritiques)
@@ -1262,14 +1280,20 @@ export default function CollectionManager({
       const yearB = b.year_published === null ? -1 : b.year_published;
       return yearB - yearA; // Plus récents en premier
     }
+    if (sortBy === 'location') {
+      const locA = getEffectiveLocation(a);
+      const locB = getEffectiveLocation(b);
+      if (!locA && !locB) {
+        return (a.title || '').localeCompare(b.title || '');
+      }
+      if (!locA) return 1; // Jeux non placés à la fin
+      if (!locB) return -1;
+      const locCmp = locA.localeCompare(locB, 'fr', { numeric: true, sensitivity: 'base' });
+      if (locCmp !== 0) return locCmp;
+      return (a.title || '').localeCompare(b.title || '');
+    }
     return 0;
   });
-
-  // Index rapide des jeux par BGG ID (normalisé en chaîne) pour résoudre les parents/extensions
-  const gameById = new Map(games.map(g => [getIdKey(g), g]));
-  const activeSelectedGame = selectedGame
-    ? gameById.get(getIdKey(selectedGame)) || selectedGame
-    : null;
 
   // Nombre total de jeux rangés (les extensions sont exclues du compteur "Non placé")
   const placedCount = games.filter(g => g.location && g.location.trim() !== '').length;
@@ -1523,6 +1547,7 @@ export default function CollectionManager({
                     <option value="rating">Votre Note</option>
                     <option value="plays">Nombre de parties</option>
                     <option value="year">Année de sortie</option>
+                    <option value="location">Tablette (A-Z)</option>
                   </select>
                 </div>
 
