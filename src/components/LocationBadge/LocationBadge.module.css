@@ -1,0 +1,98 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  border-style: solid;
+  border-width: 1px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.md {
+  gap: 0.5rem;
+  padding: 0.36rem 0.72rem;
+  border-radius: 12px;
+  font-size: 0.9rem;
+}
+
+.sm {
+  gap: 0.38rem;
+  padding: 0.24rem 0.55rem;
+  border-radius: 10px;
+  font-size: 0.78rem;
+}
+
+.clickable {
+  cursor: pointer;
+}
+
+.clickable:hover {
+  transform: translateY(-1px);
+  filter: brightness(0.97);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.clickable:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.iconOnly {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.shelfGrid {
+  display: grid;
+  flex-shrink: 0;
+  align-content: center;
+  justify-content: center;
+}
+
+.shelfCell {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 1.5px;
+}
+
+.boxIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.boxIconSm {
+  width: 14px;
+  height: 14px;
+}
+
+.boxIconMd {
+  width: 16px;
+  height: 16px;
+}
+
+.boxIcon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+  letter-spacing: -0.01em;
+}
+
+.editIcon {
+  font-size: 0.7rem;
+  opacity: 0.65;
+  margin-left: 0.08rem;
+}

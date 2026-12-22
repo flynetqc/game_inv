@@ -1,5 +1,6 @@
 'use client';
 
+import LocationBadge from '../LocationBadge/LocationBadge';
 import styles from './GameCard.module.css';
 
 export default function GameCard({
@@ -79,15 +80,13 @@ export default function GameCard({
           
           <div className={styles.listLocationWrapper}>
             {explicitLocation ? (
-              <div 
-                className={`${styles.listLocationBadge} ${styles.listHasLocation}`}
+              <LocationBadge
+                location={explicitLocation}
+                size="sm"
+                showEditIcon
                 onClick={handleLocationClick}
                 title="Modifier l'emplacement"
-              >
-                <span className={styles.listLocationIcon}>📍</span>
-                <span className={styles.listLocationText}>{explicitLocation}</span>
-                <span className={styles.listEditIcon}>✏️</span>
-              </div>
+              />
             ) : game.item_type === 'expansion' && (parentLocation || parentTitle) ? (
               <div
                 className={`${styles.listLocationBadge} ${styles.listInheritedLocation}`}
@@ -189,15 +188,13 @@ export default function GameCard({
 
         <div className={styles.locationContainer}>
           {explicitLocation ? (
-            <div 
-              className={`${styles.locationBadge} ${styles.hasLocation}`}
+            <LocationBadge
+              location={explicitLocation}
+              size="sm"
+              showEditIcon
               onClick={handleLocationClick}
               title="Modifier l'emplacement"
-            >
-              <span className={styles.locationIcon}>📍</span>
-              <span className={styles.locationText}>{explicitLocation}</span>
-              <span className={styles.editIcon}>✏️</span>
-            </div>
+            />
           ) : game.item_type === 'expansion' && (parentLocation || parentTitle) ? (
             <div
               className={`${styles.locationBadge} ${styles.inheritedLocation}`}

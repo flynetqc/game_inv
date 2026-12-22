@@ -724,21 +724,15 @@
 }
 
 .quickSuggestionPill {
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  color: var(--text-main);
-  padding: 0.2rem 0.6rem;
-  border-radius: 12px;
-  font-size: 0.78rem;
-  font-weight: 700;
+  background: transparent;
+  border: none;
+  padding: 0;
   cursor: pointer;
-  transition: all 0.2s ease;
+  display: inline-flex;
+  transition: transform 0.16s ease;
 }
 
 .quickSuggestionPill:hover {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: white;
   transform: translateY(-1px);
 }
 

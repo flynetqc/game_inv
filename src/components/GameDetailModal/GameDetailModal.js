@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import useLockBodyScroll from '@/hooks/useLockBodyScroll';
+import LocationBadge from '../LocationBadge/LocationBadge';
 import styles from './GameDetailModal.module.css';
 
 function normalizeList(val) {
@@ -256,7 +257,8 @@ export default function GameDetailModal({
 
             <form onSubmit={handleSave} className={styles.locationForm}>
               <label htmlFor="locationInput" className={styles.label}>
-                📍 Localisation dans la bibliothèque
+                <LocationBadge location={location.trim() || 'A1'} size="sm" iconOnly />{' '}
+                Localisation dans la bibliothèque
               </label>
 
               {game.item_type === 'expansion' && (parentGame || game.parent_name) && (
@@ -302,13 +304,11 @@ export default function GameDetailModal({
                         <button
                           type="button"
                           key={loc}
-                          className={`${styles.locationSuggestionPill} ${
-                            isActive ? styles.locationSuggestionPillActive : ''
-                          }`}
+                          className={styles.locationSuggestionPill}
                           onClick={() => setLocation(loc)}
                           disabled={saving}
                         >
-                          {loc}
+                          <LocationBadge location={loc} size="sm" active={isActive} />
                         </button>
                       );
                     })}
@@ -581,17 +581,17 @@ export default function GameDetailModal({
                               <span className={styles.attachedYear}>({exp.year_published})</span>
                             )}
                           </div>
-                          <span
-                            className={`${styles.attachedBadge} ${
-                              explicitLoc ? styles.attachedBadgeShelf : styles.attachedBadgeBox
-                            }`}
-                          >
-                            {explicitLoc
-                              ? `📍 ${explicitLoc}`
-                              : trimmedGameLoc
+                          {explicitLoc ? (
+                            <LocationBadge location={explicitLoc} size="sm" />
+                          ) : (
+                            <span
+                              className={`${styles.attachedBadge} ${styles.attachedBadgeBox}`}
+                            >
+                              {trimmedGameLoc
                                 ? `📦 Dans la boîte (${trimmedGameLoc})`
                                 : '📦 Dans la boîte'}
-                          </span>
+                            </span>
+                          )}
                         </button>
                       );
                     })}

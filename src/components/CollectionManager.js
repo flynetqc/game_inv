@@ -12,6 +12,7 @@ import FixTypesModal from './FixTypesModal/FixTypesModal';
 import ChallengesView from './ChallengesView/ChallengesView';
 import { supabase } from '@/lib/supabase';
 import useLockBodyScroll from '@/hooks/useLockBodyScroll';
+import LocationBadge from './LocationBadge/LocationBadge';
 import styles from './CollectionManager.module.css';
 
 // Supprime les accents, trémas, macrons et signes diacritiques (ex: Gùgōng -> gugong, Château -> chateau)
@@ -1741,7 +1742,7 @@ export default function CollectionManager({
           <div className={styles.quickModal} onClick={(e) => e.stopPropagation()}>
             <div className={styles.quickHeader}>
               <div className={styles.quickTitleGroup}>
-                <span className={styles.quickIcon}>📍</span>
+                <LocationBadge location={quickLocation.trim() || 'A1'} size="md" iconOnly />
                 <div>
                   <h3 className={styles.quickTitle}>Emplacement physique</h3>
                   <span className={styles.quickSubtitle}>Organisation de votre bibliothèque</span>
@@ -1799,16 +1800,20 @@ export default function CollectionManager({
                 <div className={styles.quickSuggestions}>
                   <span className={styles.quickSuggestionsLabel}>Emplacements existants :</span>
                   <div className={styles.quickSuggestionsList}>
-                    {allExistingLocations.map(loc => (
-                      <button
-                        type="button"
-                        key={loc}
-                        className={styles.quickSuggestionPill}
-                        onClick={() => setQuickLocation(loc)}
-                      >
-                        {loc}
-                      </button>
-                    ))}
+                    {allExistingLocations.map(loc => {
+                      const isActive =
+                        quickLocation.trim().toLowerCase() === loc.toLowerCase();
+                      return (
+                        <button
+                          type="button"
+                          key={loc}
+                          className={styles.quickSuggestionPill}
+                          onClick={() => setQuickLocation(loc)}
+                        >
+                          <LocationBadge location={loc} size="sm" active={isActive} />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}

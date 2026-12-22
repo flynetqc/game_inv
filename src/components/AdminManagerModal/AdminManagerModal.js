@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import useLockBodyScroll from '@/hooks/useLockBodyScroll';
+import LocationBadge from '../LocationBadge/LocationBadge';
 import styles from './AdminManagerModal.module.css';
 
 export default function AdminManagerModal({
@@ -279,7 +280,7 @@ export default function AdminManagerModal({
             className={`${styles.tabBtn} ${activeTab === 'locations' ? styles.activeTab : ''}`}
             onClick={() => { setActiveTab('locations'); setFeedback(null); setEditingItem(null); }}
           >
-            <span>📍</span> Emplacements (Tablettes)
+            <LocationBadge location="A1" size="sm" iconOnly /> Emplacements (Tablettes)
             <span className={styles.tabBadge}>{allLocationsList.length}</span>
           </button>
 
@@ -380,7 +381,7 @@ export default function AdminManagerModal({
                               style={{ cursor: 'pointer' }}
                               title="Cliquer pour afficher/masquer le contenu"
                             >
-                              <span className={styles.itemPill}>📍 {loc}</span>
+                              <LocationBadge location={loc} size="md" />
                               <span className={styles.itemMeta}>
                                 {count} jeu{count > 1 ? 'x' : ''} rangé{count > 1 ? 's' : ''}
                               </span>
@@ -631,7 +632,7 @@ export default function AdminManagerModal({
                                         <span className={styles.drawerBadge}>📅 {game.year_published}</span>
                                       )}
                                       {game.location && (
-                                        <span className={styles.itemMetaLocation}>📍 {game.location}</span>
+                                        <LocationBadge location={game.location} size="sm" />
                                       )}
                                       {game.barcode && (
                                         <span className={`${styles.drawerBadge} ${styles.barcodeBadge}`}>📷 {game.barcode}</span>
